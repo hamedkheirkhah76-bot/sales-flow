@@ -35,6 +35,7 @@ const DEFAULT_SELLERS_STYLE = {
   pctColorEnabled: true,
   pctRedEnd: 80, pctWhiteEnd: 100, pctGreenMax: 130,
   pctRedDark: "#f8696b", pctRedLight: "#fde8e8", pctGreenLight: "#e2f2e5", pctGreenDark: "#63be7b",
+  pctTextColor: "#000000", // رنگ متن درصد فقط در سلول‌هایی که رنگ گرفته‌اند (تا روی قرمز/سبز خوانا باشد)
 };
 
 /* ---------------- state ---------------- */
@@ -112,7 +113,7 @@ function sanitizeSellersStyle(raw) {
   s.pctGreenMax = Math.max(s.pctWhiteEnd, clamp(raw.pctGreenMax, 1, 1000, D.pctGreenMax));
   ["titleCellBg", "titleCellText", "dateCellBg", "dateCellText", "headerRowBg", "headerRowText", "dataRowBg", "dataRowText",
     "dataNumberText", "supervisorRowBg", "supervisorRowText", "totalRowBg", "totalRowText", "borderColor",
-    "pctRedDark", "pctRedLight", "pctGreenLight", "pctGreenDark"].forEach((k) => {
+    "pctRedDark", "pctRedLight", "pctGreenLight", "pctGreenDark", "pctTextColor"].forEach((k) => {
     if (hex(raw[k])) s[k] = raw[k].toLowerCase();
   });
   Object.keys(D.rowHeights).forEach((k) => { s.rowHeights[k] = Math.round(clamp(raw.rowHeights && raw.rowHeights[k], 20, 120, D.rowHeights[k])); });
@@ -421,8 +422,9 @@ async function drawSellersReportCanvas(data, S) {
     S.columnOrder.forEach((key) => {
       if (merged && (key === "supervisor" || key === "seller")) return;
       const b = colB[key];
-      cell(b.x0, b.x1, y, y + h, key === "pct" && colorPct ? sellersPctColor(r.pct, S) || bg : bg);
-      if (SELLERS_NUMERIC_KEYS.includes(key)) text(valueOf(key, r), b, y + h / 2, S.bodySize, color, bold, S.bodyFontFamily, S.columnAlign[key], true);
+      const pctBg = key === "pct" && colorPct ? sellersPctColor(r.pct, S) : null; // رنگ‌بندی فقط برای سطر سرپرست، نه مجموع لاین
+      cell(b.x0, b.x1, y, y + h, pctBg || bg);
+      if (SELLERS_NUMERIC_KEYS.includes(key)) text(valueOf(key, r), b, y + h / 2, S.bodySize, pctBg ? S.pctTextColor : color, bold, S.bodyFontFamily, S.columnAlign[key], true);
       else if (key === "supervisor") text(label, b, y + h / 2, S.bodySize, color, bold, S.bodyFontFamily, S.columnAlign[key], false);
     });
     if (merged) {
@@ -456,10 +458,11 @@ async function drawSellersReportCanvas(data, S) {
     }
     S.columnOrder.forEach((key) => {
       const b = colB[key];
-      cell(b.x0, b.x1, y, y + rh.data, key === "pct" ? sellersPctColor(r.pct, S) || S.dataRowBg : S.dataRowBg);
+      const pctBg = key === "pct" ? sellersPctColor(r.pct, S) : null;
+      cell(b.x0, b.x1, y, y + rh.data, pctBg || S.dataRowBg);
       if (key === "supervisor") text(r.supervisorName, b, y + rh.data / 2, S.bodySize, S.dataRowText, S.columnBold[key], S.bodyFontFamily, S.columnAlign[key], false);
       else if (key === "seller") text(r.name, b, y + rh.data / 2, S.bodySize, S.dataRowText, S.columnBold[key], S.bodyFontFamily, S.columnAlign[key], false);
-      else text(valueOf(key, r), b, y + rh.data / 2, S.bodySize, S.dataNumberText, S.columnBold[key], S.bodyFontFamily, S.columnAlign[key], true);
+      else text(valueOf(key, r), b, y + rh.data / 2, S.bodySize, pctBg ? S.pctTextColor : S.dataNumberText, S.columnBold[key], S.bodyFontFamily, S.columnAlign[key], true);
     });
     y += rh.data;
   }
@@ -875,6 +878,7 @@ const SELLERS_STYLE_SECTIONS = [
     ["pctGreenMax", "num", "درصدی که سبز به پررنگ‌ترین حالت می‌رسد (٪)", 1, 1000],
     ["pctRedDark", "color", "قرمز پررنگ (در ۰٪)"], ["pctRedLight", "color", "قرمز کم‌رنگ (انتهای ناحیه قرمز)"],
     ["pctGreenLight", "color", "سبز کم‌رنگ (ابتدای ناحیه سبز)"], ["pctGreenDark", "color", "سبز پررنگ"],
+    ["pctTextColor", "color", "رنگ متن درصد در سلول‌های رنگی"],
   ] },
   { title: "ردیف مجموع لاین", fields: [["totalRowBg", "color", "رنگ پس‌زمینه"], ["totalRowText", "color", "رنگ متن"], ["total", "height", "ارتفاع ردیف مجموع"]] },
   { title: "جدول", fields: [["imageWidth", "num", "عرض تصویر (پیکسل)", 400, 2400], ["borderColor", "color", "رنگ خطوط"], ["borderWidth", "num", "ضخامت خطوط", 0, 6]] },
