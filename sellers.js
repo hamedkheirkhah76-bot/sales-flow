@@ -1099,8 +1099,13 @@ function renderSellerSingleForm() {
 
   const slot = $("#ss-groups-slot");
   const checked = new Set($all(".ss-group-cb:checked", slot).map((cb) => cb.value));
+  const prevKeys = new Set($all(".ss-group-cb", slot).map((cb) => cb.value));
+  const sameLine = slot.dataset.line === lineKey;
+  slot.dataset.line = lineKey;
   const opts = sellerSingleGroupOptions(lineKey);
   const inMain = new Set(opts.map((o) => o.key));
+  // پیش‌فرض: گروه‌های گزارش اصلی تیک‌خورده‌اند (کاربر می‌تواند بردارد)؛ انتخاب‌های کاربر موقع بازسازی لیست حفظ می‌شود
+  const isChecked = (o) => (inMain.has(o.key) && (!sameLine || !prevKeys.has(o.key))) || (sameLine && checked.has(o.key));
   // سایر گروه‌ها: هر گروه واقعی/مادری که در گزارش اصلی این لاین نیست (انتخابش اختیاری است)
   const others = [];
   for (const g of state.groups) {
@@ -1113,7 +1118,7 @@ function renderSellerSingleForm() {
     others.push({ key: `p:${p.id}`, name: p.displayName || p.name, isParent: true, sellByUnit: !!(first && first.sellByUnit) });
   }
   const itemHtml = (o) =>
-    `<label class="checkbox-label"><input type="checkbox" class="ss-group-cb" value="${o.key}" ${checked.has(o.key) ? "checked" : ""} /> ${escapeHtml(o.name)}${o.isParent ? ` <span class="badge badge-neutral">گروه مادر</span>` : ""}${o.sellByUnit ? ` <span class="badge badge-neutral">قوطی</span>` : ""}</label>`;
+    `<label class="checkbox-label"><input type="checkbox" class="ss-group-cb" value="${o.key}" ${isChecked(o) ? "checked" : ""} /> ${escapeHtml(o.name)}${o.isParent ? ` <span class="badge badge-neutral">گروه مادر</span>` : ""}${o.sellByUnit ? ` <span class="badge badge-neutral">قوطی</span>` : ""}</label>`;
   const section = (id, title, list) => `
     <div class="ss-section" style="margin-top:var(--space-3)">
       ${title ? `<div class="field-hint" style="font-weight:700;margin-bottom:var(--space-2)">${title}</div>` : ""}
