@@ -145,6 +145,7 @@ async function hydrateSellersState() {
     }
   }
   sellersStyle = sanitizeSellersStyle(await getSetting("sellersStyle", null));
+  sellerSingleStyle = sanitizeSingleStyle(await getSetting("sellerSingleStyle", null));
   sellersColumnLetter = await getSetting("sellerColumn", "");
 }
 const persistSellersCfg = () => setSetting("sellersCfg", sellersCfg);
@@ -152,13 +153,14 @@ const persistSellerTargets = () => setSetting("sellerTargets", sellerTargets);
 const persistSellersStyle = () => setSetting("sellersStyle", sellersStyle);
 
 function sellersBackupPayload() {
-  return { cfg: sellersCfg, targets: sellerTargets, style: sellersStyle, column: sellersColumnLetter };
+  return { cfg: sellersCfg, targets: sellerTargets, style: sellersStyle, singleStyle: sellerSingleStyle, column: sellersColumnLetter };
 }
 async function restoreSellersFromBackup(p) {
   if (!p || typeof p !== "object") return;
   if (p.cfg) await setSetting("sellersCfg", p.cfg);
   if (p.targets) await setSetting("sellerTargets", p.targets);
   if (p.style) await setSetting("sellersStyle", p.style);
+  if (p.singleStyle) await setSetting("sellerSingleStyle", p.singleStyle);
   if (typeof p.column === "string") await setSetting("sellerColumn", p.column);
   await hydrateSellersState();
 }
@@ -1098,24 +1100,40 @@ function renderSellerSingleForm() {
   const slot = $("#ss-groups-slot");
   const checked = new Set($all(".ss-group-cb:checked", slot).map((cb) => cb.value));
   const opts = sellerSingleGroupOptions(lineKey);
-  if (!opts.length) {
-    slot.innerHTML = `<div class="field-hint">برای این لاین گروهی در «تعریف گزارش کلی» انتخاب نشده است.</div>`;
+  const inMain = new Set(opts.map((o) => o.key));
+  // سایر گروه‌ها: هر گروه واقعی/مادری که در گزارش اصلی این لاین نیست (انتخابش اختیاری است)
+  const others = [];
+  for (const g of state.groups) {
+    if (g.nonSellable || inMain.has(`g:${g.id}`)) continue;
+    others.push({ key: `g:${g.id}`, name: g.displayName || g.name, isParent: false, sellByUnit: !!g.sellByUnit });
+  }
+  for (const p of state.parentGroups) {
+    if (inMain.has(`p:${p.id}`)) continue;
+    const first = groupById((p.childGroupIds || [])[0]);
+    others.push({ key: `p:${p.id}`, name: p.displayName || p.name, isParent: true, sellByUnit: !!(first && first.sellByUnit) });
+  }
+  const itemHtml = (o) =>
+    `<label class="checkbox-label"><input type="checkbox" class="ss-group-cb" value="${o.key}" ${checked.has(o.key) ? "checked" : ""} /> ${escapeHtml(o.name)}${o.isParent ? ` <span class="badge badge-neutral">گروه مادر</span>` : ""}${o.sellByUnit ? ` <span class="badge badge-neutral">قوطی</span>` : ""}</label>`;
+  const section = (id, title, list) => `
+    <div class="ss-section" style="margin-top:var(--space-3)">
+      ${title ? `<div class="field-hint" style="font-weight:700;margin-bottom:var(--space-2)">${title}</div>` : ""}
+      <label class="checkbox-label" style="font-weight:700"><input type="checkbox" class="ss-select-all" data-ss-all="${id}" /> انتخاب همه</label>
+      <div class="ss-groups-grid" data-ss-grid="${id}">${list.map(itemHtml).join("")}</div>
+    </div>`;
+  if (!opts.length && !others.length) {
+    slot.innerHTML = `<div class="field-hint">گروهی تعریف نشده است.</div>`;
     return;
   }
-  slot.innerHTML = `
-    <label class="checkbox-label" style="font-weight:700"><input type="checkbox" id="ss-select-all" /> انتخاب همه</label>
-    <div class="ss-groups-grid">
-      ${opts
-        .map(
-          (o) => `<label class="checkbox-label"><input type="checkbox" class="ss-group-cb" value="${o.key}" ${checked.has(o.key) ? "checked" : ""} /> ${escapeHtml(o.name)}${o.isParent ? ` <span class="badge badge-neutral">گروه مادر</span>` : ""}${o.sellByUnit ? ` <span class="badge badge-neutral">قوطی</span>` : ""}</label>`
-        )
-        .join("")}
-    </div>`;
-  const all = $("#ss-select-all");
-  const syncAll = () => { all.checked = $all(".ss-group-cb", slot).every((cb) => cb.checked); };
-  syncAll();
-  all.addEventListener("change", () => $all(".ss-group-cb", slot).forEach((cb) => (cb.checked = all.checked)));
-  $all(".ss-group-cb", slot).forEach((cb) => cb.addEventListener("change", syncAll));
+  slot.innerHTML =
+    (opts.length ? section("main", "", opts) : `<div class="field-hint">برای این لاین گروهی در «تعریف گزارش کلی» انتخاب نشده است.</div>`) +
+    (others.length ? section("others", "سایر گروه کالاها", others) : "");
+  $all(".ss-select-all", slot).forEach((all) => {
+    const cbs = () => $all(".ss-group-cb", $(`[data-ss-grid="${all.dataset.ssAll}"]`, slot));
+    const syncAll = () => { all.checked = cbs().every((cb) => cb.checked); };
+    syncAll();
+    all.addEventListener("change", () => cbs().forEach((cb) => (cb.checked = all.checked)));
+    cbs().forEach((cb) => cb.addEventListener("change", syncAll));
+  });
 }
 
 /** فروش (کارتن‌معادل و تعداد خام) و مشتریان یکتای هر گروه، فقط برای ردیف‌های کدهای `codes`. */
@@ -1146,79 +1164,330 @@ function sellerSingleGroupAgg({ rows, columnMap, sellerColumn, lines, lineKey, p
   return agg;
 }
 
+/* ----- ظاهر «گزارش تکی فروشندگان»: طرح مستقل، قابل تنظیم (فونت‌ها، اندازه‌ها، رنگ‌ها، فرمت جدول) ----- */
+
+const SINGLE_COLUMN_KEYS = ["name", "sales", "coverage"];
+
+const DEFAULT_SINGLE_STYLE = {
+  kickerText: "گزارش فروش", totalLabel: "مجموع کل فروش", unitText: "قوطی", dateTemplate: "{date}",
+  titleFontFamily: "Vazirmatn", headerFontFamily: "Vazirmatn", bodyFontFamily: "Vazirmatn",
+  kickerSize: 13, nameSize: 26, dateSize: 13, headerSize: 13, bodySize: 16, numberSize: 18, unitSize: 12, totalLabelSize: 15, totalSize: 21,
+  nameBold: true, groupBold: false, numberBold: true, showDate: true, zebra: true, showSeparators: true,
+  bg: "#ffffff", accent: "#0f766e", kickerColor: "#64748b", nameColor: "#0f172a", dateColor: "#64748b",
+  headerBg: "#f8fafc", headerText: "#64748b", rowText: "#0f172a", numberColor: "#0f172a", coverageColor: "#0f766e",
+  zebraBg: "#fcfdfe", separatorColor: "#e8edf3", totalBg: "#0f172a", totalText: "#ffffff", totalCoverageColor: "#5eead4",
+  imageWidth: 560, accentWidth: 3, headH: 96, headerH: 40, rowH: 50, totalH: 58, totalGap: 14, sidePad: 28,
+  columnOrder: ["name", "sales", "coverage"],
+  columnWeights: { name: 34, sales: 13, coverage: 9 },
+  columnLabels: { name: "گروه کالا", sales: "تعداد کارتن", coverage: "پوشش" },
+};
+
+const SINGLE_STYLE_SECTIONS = [
+  { title: "متن‌ها", fields: [
+    ["kickerText", "text", "متن بالای نام (مثلاً «گزارش فروش»)"], ["totalLabel", "text", "عنوان ردیف مجموع"],
+    ["unitText", "text", "واحد گروه‌های قوطی"], ["dateTemplate", "text", "متن تاریخ — {date} جایگزین می‌شود"], ["showDate", "bool", "تاریخ نمایش داده شود"],
+  ] },
+  { title: "فونت‌ها", fields: [
+    ["titleFontFamily", "font", "فونت سربرگ (نام و تاریخ)"], ["headerFontFamily", "font", "فونت هدر ستون‌ها"], ["bodyFontFamily", "font", "فونت جدول و مجموع"],
+  ] },
+  { title: "اندازه متن‌ها (پیکسل)", fields: [
+    ["kickerSize", "num", "متن بالای نام", 8, 60], ["nameSize", "num", "نام فروشنده", 8, 80], ["dateSize", "num", "تاریخ", 8, 60],
+    ["headerSize", "num", "هدر ستون‌ها", 8, 60], ["bodySize", "num", "نام گروه‌ها", 8, 60], ["numberSize", "num", "عددهای جدول", 8, 60],
+    ["unitSize", "num", "واحد (قوطی)", 8, 60], ["totalLabelSize", "num", "عنوان مجموع", 8, 60], ["totalSize", "num", "عددهای مجموع", 8, 80],
+    ["nameBold", "bool", "نام فروشنده بولد"], ["groupBold", "bool", "نام گروه‌ها بولد (وگرنه نیمه‌ضخیم)"], ["numberBold", "bool", "عددها بولد"],
+  ] },
+  { title: "رنگ‌ها", fields: [
+    ["bg", "color", "پس‌زمینه تصویر"], ["accent", "color", "خط زیر سربرگ"], ["kickerColor", "color", "متن بالای نام"], ["nameColor", "color", "نام فروشنده"], ["dateColor", "color", "تاریخ"],
+    ["headerBg", "color", "پس‌زمینه هدر ستون‌ها"], ["headerText", "color", "متن هدر ستون‌ها"], ["rowText", "color", "نام گروه‌ها"],
+    ["numberColor", "color", "عدد کارتن"], ["coverageColor", "color", "عدد پوشش"], ["zebraBg", "color", "ردیف‌های یک‌درمیان"], ["separatorColor", "color", "خط بین ردیف‌ها"],
+    ["totalBg", "color", "نوار مجموع"], ["totalText", "color", "متن و عدد کارتن مجموع"], ["totalCoverageColor", "color", "پوشش در مجموع"],
+  ] },
+  { title: "فرمت جدول", fields: [
+    ["imageWidth", "num", "عرض تصویر (پیکسل)", 360, 2000], ["sidePad", "num", "حاشیه کنار جدول", 0, 100],
+    ["headH", "num", "ارتفاع سربرگ", 50, 200], ["accentWidth", "num", "ضخامت خط زیر سربرگ", 0, 10], ["headerH", "num", "ارتفاع هدر ستون‌ها", 20, 100],
+    ["rowH", "num", "ارتفاع هر ردیف", 24, 120], ["totalH", "num", "ارتفاع نوار مجموع", 24, 120], ["totalGap", "num", "فاصله قبل از مجموع", 0, 60],
+    ["zebra", "bool", "ردیف‌های یک‌درمیان رنگی باشد"], ["showSeparators", "bool", "خط بین ردیف‌ها نمایش داده شود"],
+  ] },
+];
+
+let sellerSingleStyle = null;
+let lastSellerSingleData = null;
+
+function sanitizeSingleStyle(raw) {
+  raw = raw && typeof raw === "object" ? raw : {};
+  const D = DEFAULT_SINGLE_STYLE;
+  const s = JSON.parse(JSON.stringify(D));
+  const hex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+  const clamp = (v, lo, hi, dflt) => { const n = Number(v); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+  for (const sec of SINGLE_STYLE_SECTIONS) {
+    for (const [key, kind, , lo, hi] of sec.fields) {
+      const v = raw[key];
+      if (kind === "text") { if (typeof v === "string" && (v.trim() || key === "dateTemplate")) s[key] = v.slice(0, 60); }
+      else if (kind === "num") s[key] = clamp(v, lo, hi, D[key]);
+      else if (kind === "bool") { if (typeof v === "boolean") s[key] = v; }
+      else if (kind === "color") { if (hex(v)) s[key] = v.toLowerCase(); }
+      else if (kind === "font") { if (FONT_FAMILY_OPTIONS.some(([f]) => f === v)) s[key] = v; }
+    }
+  }
+  const isPerm = (arr) => Array.isArray(arr) && arr.length === SINGLE_COLUMN_KEYS.length && SINGLE_COLUMN_KEYS.every((k) => arr.includes(k));
+  if (isPerm(raw.columnOrder)) s.columnOrder = [...raw.columnOrder];
+  SINGLE_COLUMN_KEYS.forEach((k) => {
+    s.columnWeights[k] = clamp(raw.columnWeights && raw.columnWeights[k], 3, 100, D.columnWeights[k]);
+    const label = raw.columnLabels && raw.columnLabels[k];
+    if (typeof label === "string" && label.trim()) s.columnLabels[k] = label.trim().slice(0, 40);
+  });
+  return s;
+}
+
 async function drawSellerSingleCanvas(data, S) {
   const scale = 2;
-  const widthCss = 560;
-  const rh = S.rowHeights;
-  const heightCss = rh.title + rh.header + data.rows.length * rh.data + rh.total;
-  await ensureReportFontsLoaded([S.titleSize, S.headerSize, S.bodySize, Math.round(S.titleSize * 0.7)]);
+  const W = S.imageWidth;
+  const pad = S.sidePad;
+  const headTotal = S.headH + S.accentWidth;
+  const H = headTotal + S.headerH + data.rows.length * S.rowH + S.totalGap + S.totalH;
+  await ensureReportFontsLoaded([S.kickerSize, S.nameSize, S.dateSize, S.headerSize, S.bodySize, S.numberSize, S.unitSize, S.totalLabelSize, S.totalSize]);
 
   const canvas = document.createElement("canvas");
-  canvas.width = Math.round(widthCss * scale);
-  canvas.height = Math.round(heightCss * scale);
+  canvas.width = Math.round(W * scale);
+  canvas.height = Math.round(H * scale);
   const ctx = canvas.getContext("2d");
   ctx.scale(scale, scale);
-  ctx.direction = "rtl";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, widthCss, heightCss);
+  ctx.direction = "rtl";
+  ctx.fillStyle = S.bg;
+  ctx.fillRect(0, 0, W, H);
 
-  // راست‌به‌چپ: گروه کالا | تعداد کارتن | پوشش
-  const [bName, bSales, bCov] = computeColumnBoundsRTL([5, 2.6, 2.2], widthCss);
+  const inner = computeColumnBoundsRTL(S.columnOrder.map((k) => S.columnWeights[k]), W - pad * 2);
+  const col = {};
+  S.columnOrder.forEach((k, i) => (col[k] = { x0: inner[i].x0 + pad, x1: inner[i].x1 + pad, w: inner[i].w }));
   const fmt = (v) => toPersianDigits(formatNumber(v));
-  const bw = S.borderWidth || 1;
 
-  function cell(b, y0, y1, bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(b.x0, y0, b.x1 - b.x0, y1 - y0);
-    ctx.strokeStyle = S.borderColor;
-    ctx.lineWidth = bw;
-    ctx.strokeRect(b.x0 + bw / 2, y0 + bw / 2, b.x1 - b.x0 - bw, y1 - y0 - bw);
-  }
-  function text(str, b, y, size, color, bold, family, align, numeric) {
-    const pad = 10;
+  const setFont = (weight, size, family) => { ctx.font = `${weight} ${size}px ${family}, Tahoma, sans-serif`; };
+  function text(str, x, y, size, color, weight, family, align, ltr, maxW) {
     ctx.fillStyle = color;
-    ctx.font = `${bold ? "700" : "400"} ${size}px ${family}, Tahoma, sans-serif`;
-    ctx.direction = numeric ? "ltr" : "rtl";
-    ctx.textAlign = align === "right" ? "right" : align === "left" ? "left" : "center";
-    const x = align === "right" ? b.x1 - pad : align === "left" ? b.x0 + pad : (b.x0 + b.x1) / 2;
-    ctx.fillText(String(str), x, y, Math.max(1, b.w - pad * 2));
+    setFont(weight, size, family);
+    ctx.direction = ltr ? "ltr" : "rtl";
+    ctx.textAlign = align;
+    ctx.fillText(String(str), x, y, Math.max(1, maxW || W));
     ctx.direction = "rtl";
   }
+  const cellX = (b, align) => (align === "right" ? b.x1 - 4 : (b.x0 + b.x1) / 2);
 
-  let y = 0;
-  // عنوان (دو ستون راست) + تاریخ (ستون چپ)، مثل گزارش اولیه
-  const titleB = { x0: bSales.x0, x1: bName.x1, w: bName.x1 - bSales.x0 };
-  cell(titleB, y, y + rh.title, S.titleCellBg);
-  cell(bCov, y, y + rh.title, S.dateCellBg);
-  text(S.titleTemplate.replace("{line}", data.personName), titleB, y + rh.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
-  text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), bCov, y + rh.title / 2, Math.round(S.titleSize * 0.7), S.dateCellText, S.titleBold, S.titleFontFamily, "center", false);
-  y += rh.title;
+  // سربرگ: متن کوچک + نام درشت (راست)، تاریخ (چپ)، خط رنگی زیرش
+  text(S.kickerText, W - pad, S.headH * 0.28, S.kickerSize, S.kickerColor, 500, S.titleFontFamily, "right", false, W - pad * 2);
+  text(data.personName, W - pad, S.headH * 0.64, S.nameSize, S.nameColor, S.nameBold ? 700 : 500, S.titleFontFamily, "right", false, W - pad * 2);
+  if (S.showDate) text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), pad, S.headH * 0.68, S.dateSize, S.dateColor, 500, S.titleFontFamily, "left", true, W * 0.4);
+  if (S.accentWidth > 0) { ctx.fillStyle = S.accent; ctx.fillRect(0, S.headH, W, S.accentWidth); }
+  let y = headTotal;
 
-  [[bName, "گروه کالا", "right"], [bSales, "تعداد کارتن", "center"], [bCov, "پوشش", "center"]].forEach(([b, label, align]) => {
-    cell(b, y, y + rh.header, S.headerRowBg);
-    text(label, b, y + rh.header / 2, S.headerSize, S.headerRowText, S.headerBold, S.headerFontFamily, align, false);
+  // هدر ستون‌ها
+  ctx.fillStyle = S.headerBg;
+  ctx.fillRect(0, y, W, S.headerH);
+  if (S.showSeparators) { ctx.fillStyle = S.separatorColor; ctx.fillRect(0, y + S.headerH - 1, W, 1); }
+  S.columnOrder.forEach((k) => {
+    const align = k === "name" ? "right" : "center";
+    text(S.columnLabels[k], cellX(col[k], align), y + S.headerH / 2, S.headerSize, S.headerText, 500, S.headerFontFamily, align, false, col[k].w);
   });
-  y += rh.header;
+  y += S.headerH;
 
-  for (const r of data.rows) {
-    cell(bName, y, y + rh.data, S.dataRowBg);
-    cell(bSales, y, y + rh.data, S.dataRowBg);
-    cell(bCov, y, y + rh.data, S.dataRowBg);
-    text(r.name, bName, y + rh.data / 2, S.bodySize, S.dataRowText, true, S.bodyFontFamily, "right", false);
-    if (r.unit) text(`${fmt(r.value)} قوطی`, bSales, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", false);
-    else text(fmt(r.value), bSales, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", true);
-    text(fmt(r.coverage), bCov, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", true);
-    y += rh.data;
-  }
+  // ردیف‌ها
+  data.rows.forEach((r, i) => {
+    if (S.zebra && i % 2 === 1) { ctx.fillStyle = S.zebraBg; ctx.fillRect(0, y, W, S.rowH); }
+    if (S.showSeparators) { ctx.fillStyle = S.separatorColor; ctx.fillRect(0, y + S.rowH - 1, W, 1); }
+    const cy = y + S.rowH / 2;
+    const numW = S.numberBold ? 700 : 500;
+    text(r.name, col.name.x1 - 4, cy, S.bodySize, S.rowText, S.groupBold ? 700 : 500, S.bodyFontFamily, "right", false, col.name.w - 8);
+    const cx = (col.sales.x0 + col.sales.x1) / 2;
+    if (r.unit) {
+      // عدد + واحد کوچک کنار آن (عدد سمت راست، واحد سمت چپ آن)
+      setFont(numW, S.numberSize, S.bodyFontFamily);
+      const nw = ctx.measureText(fmt(r.value)).width;
+      setFont(400, S.unitSize, S.bodyFontFamily);
+      const uw = ctx.measureText(S.unitText).width;
+      const total = nw + 4 + uw;
+      text(fmt(r.value), cx + total / 2, cy, S.numberSize, S.numberColor, numW, S.bodyFontFamily, "right", true);
+      text(S.unitText, cx - total / 2, cy, S.unitSize, S.headerText, 400, S.bodyFontFamily, "left", false);
+    } else {
+      text(fmt(r.value), cx, cy, S.numberSize, S.numberColor, numW, S.bodyFontFamily, "center", true, col.sales.w - 8);
+    }
+    text(fmt(r.coverage), (col.coverage.x0 + col.coverage.x1) / 2, cy, S.numberSize, S.coverageColor, S.numberBold ? 700 : 500, S.bodyFontFamily, "center", true, col.coverage.w - 8);
+    y += S.rowH;
+  });
 
-  cell(bName, y, y + rh.total, S.totalRowBg);
-  cell(bSales, y, y + rh.total, S.totalRowBg);
-  cell(bCov, y, y + rh.total, S.totalRowBg);
-  text("مجموع کل فروش", bName, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "right", false);
-  text(fmt(data.total.sales), bSales, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "center", true);
-  text(fmt(data.total.coverage), bCov, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "center", true);
+  // نوار مجموع
+  y += S.totalGap;
+  ctx.fillStyle = S.totalBg;
+  ctx.fillRect(0, y, W, S.totalH);
+  const ty = y + S.totalH / 2;
+  text(S.totalLabel, col.name.x1 - 4, ty, S.totalLabelSize, S.totalText, 500, S.bodyFontFamily, "right", false, col.name.w - 8);
+  text(fmt(data.total.sales), (col.sales.x0 + col.sales.x1) / 2, ty, S.totalSize, S.totalText, 700, S.bodyFontFamily, "center", true, col.sales.w - 8);
+  text(fmt(data.total.coverage), (col.coverage.x0 + col.coverage.x1) / 2, ty, S.totalSize - 2, S.totalCoverageColor, 700, S.bodyFontFamily, "center", true, col.coverage.w - 8);
   return canvas;
+}
+
+async function renderSellerSingleOutput() {
+  const out = $("#ss-output");
+  if (!out || !lastSellerSingleData) return;
+  out.innerHTML = `<span class="loading-row"><span class="spinner dark"></span> در حال ساخت تصویر...</span>`;
+  try {
+    const d = lastSellerSingleData;
+    const canvas = await drawSellerSingleCanvas(d, sellerSingleStyle);
+    const dataUrl = canvas.toDataURL("image/png");
+    lastSellerSingle = { imageDataUrl: dataUrl, fileName: `salesflow-seller-${d.dateStr.replace(/\//g, "-")}.png`, title: `${sellerSingleStyle.kickerText} ${d.personName}` };
+    out.innerHTML = `
+      <div class="report-image-wrap"><img src="${dataUrl}" alt="${escapeHtml(lastSellerSingle.title)}" style="width:100%;max-width:${sellerSingleStyle.imageWidth}px;border-radius:var(--radius-md);border:1px solid var(--color-border);cursor:pointer" id="ss-image" /></div>
+      <div class="report-image-actions" style="display:flex">
+        <button class="btn btn-secondary btn-sm" data-ss-action="copy">${icon("copy")} کپی</button>
+        <button class="btn btn-secondary btn-sm" data-ss-action="download">${icon("download")} دریافت تصویر</button>
+        <button class="btn btn-secondary btn-sm" data-ss-action="share">${icon("share")} اشتراک‌گذاری</button>
+      </div>`;
+    $("#ss-image").addEventListener("click", copySellerSingleImage);
+    $all("[data-ss-action]", out).forEach((btn) => btn.addEventListener("click", () => {
+      if (btn.dataset.ssAction === "copy") copySellerSingleImage();
+      else if (btn.dataset.ssAction === "download") downloadSellerSingleImage();
+      else shareSellerSingleImage();
+    }));
+  } catch (err) {
+    out.innerHTML = `<div class="alert alert-warning">${icon("alert-triangle")}<span>ساخت تصویر با خطا مواجه شد</span></div>`;
+  }
+}
+
+/* ----- مودال تنظیمات ظاهر با پیش‌نمایش زنده ----- */
+
+let singlePendingColumnOrder = [];
+let singlePreviewTimer = null;
+
+function singleFieldHtml(S, f) {
+  const [key, kind, label, lo, hi] = f;
+  const id = `sg-${key}`;
+  const attrs = `id="${id}" data-sg-key="${key}" data-sg-kind="${kind}"`;
+  if (kind === "text") return `<div class="field" style="grid-column:1/-1"><label>${label}</label><input type="text" ${attrs} value="${escapeHtml(S[key])}" /></div>`;
+  if (kind === "num") return `<div class="field"><label>${label}</label><input type="number" ${attrs} min="${lo}" max="${hi}" step="any" value="${S[key]}" /></div>`;
+  if (kind === "color") return `<div class="field"><label>${label}</label><input type="color" ${attrs} value="${S[key]}" /></div>`;
+  if (kind === "bool") return `<div class="field"><label class="checkbox-label"><input type="checkbox" ${attrs} ${S[key] ? "checked" : ""} /> ${label}</label></div>`;
+  if (kind === "font") return `<div class="field"><label>${label}</label><select ${attrs}>${FONT_FAMILY_OPTIONS.map(([v, t]) => `<option value="${escapeHtml(v)}" ${S[key] === v ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
+  return "";
+}
+
+function renderSingleColumnRows(S) {
+  const slot = $("#sg-columns-slot");
+  if (!slot) return;
+  slot.innerHTML = singlePendingColumnOrder.map((key, i) => `
+    <div class="order-item" style="gap:var(--space-2); flex-wrap:wrap">
+      <span class="badge badge-neutral">${toPersianDigits(i + 1)}</span>
+      <input type="text" value="${escapeHtml(S.columnLabels[key])}" style="width:150px" data-sgc-key="${key}" data-sgc-field="label" />
+      <label class="checkbox-label" style="gap:4px">عرض <input type="number" min="3" max="100" value="${S.columnWeights[key]}" style="width:64px" data-sgc-key="${key}" data-sgc-field="weight" /></label>
+      <div class="move-btns">
+        <button class="btn btn-icon btn-sm btn-secondary" data-sgc-move="up" data-sgc-key="${key}" ${i === 0 ? "disabled" : ""}>${icon("chevron-up")}</button>
+        <button class="btn btn-icon btn-sm btn-secondary" data-sgc-move="down" data-sgc-key="${key}" ${i === singlePendingColumnOrder.length - 1 ? "disabled" : ""}>${icon("chevron-down")}</button>
+      </div>
+    </div>`).join("");
+}
+
+function collectSingleStyleFromForm() {
+  const raw = JSON.parse(JSON.stringify(sellerSingleStyle));
+  $all("[data-sg-key]").forEach((el) => {
+    const k = el.dataset.sgKey, kind = el.dataset.sgKind;
+    if (kind === "bool") raw[k] = el.checked;
+    else if (kind === "num") raw[k] = Number(el.value);
+    else raw[k] = el.value;
+  });
+  raw.columnOrder = [...singlePendingColumnOrder];
+  raw.columnLabels = { ...raw.columnLabels };
+  raw.columnWeights = { ...raw.columnWeights };
+  $all("[data-sgc-key][data-sgc-field]").forEach((el) => {
+    const k = el.dataset.sgcKey, f = el.dataset.sgcField;
+    if (f === "label") raw.columnLabels[k] = el.value;
+    else if (f === "weight") raw.columnWeights[k] = Number(el.value);
+  });
+  return sanitizeSingleStyle(raw);
+}
+
+function singleSampleData() {
+  return {
+    personName: "علی احمدی", dateStr: "1405/09/07",
+    rows: [
+      { name: "شوینده", unit: false, value: 150, coverage: 10 },
+      { name: "مایع ظرفشویی", unit: false, value: 84, coverage: 7 },
+      { name: "نرم‌کننده", unit: false, value: 62, coverage: 5 },
+      { name: "بایودنت", unit: true, value: 1500, coverage: 4 },
+    ],
+    total: { sales: 428, coverage: 19 },
+  };
+}
+
+async function renderSingleStylePreview() {
+  const wrap = $("#sg-style-preview");
+  if (!wrap) return;
+  try {
+    const S = collectSingleStyleFromForm();
+    const canvas = await drawSellerSingleCanvas(singleSampleData(), S);
+    wrap.innerHTML = `<img src="${canvas.toDataURL("image/png")}" alt="پیش‌نمایش" style="width:100%;max-width:${S.imageWidth}px;border-radius:var(--radius-sm)" />`;
+  } catch (err) {
+    wrap.innerHTML = `<div class="alert alert-warning">${icon("alert-triangle")}<span>ساخت پیش‌نمایش با خطا مواجه شد</span></div>`;
+  }
+}
+function scheduleSinglePreview() {
+  clearTimeout(singlePreviewTimer);
+  singlePreviewTimer = setTimeout(renderSingleStylePreview, 150);
+}
+
+function openSingleStyleModal() {
+  const S = sellerSingleStyle;
+  singlePendingColumnOrder = [...S.columnOrder];
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.innerHTML = `
+    <div class="modal" style="max-width:920px; max-height:92vh; overflow-y:auto">
+      <div class="modal-title">تنظیمات ظاهر — گزارش تکی فروشندگان</div>
+      <div class="card-subtitle" style="margin-bottom:var(--space-4)">پیش‌نمایش با داده نمونه است و با هر تغییر به‌روز می‌شود</div>
+      <div id="sg-style-preview" class="report-image-wrap" style="margin-bottom:var(--space-4)"></div>
+      <div id="sg-style-form">
+        ${SINGLE_STYLE_SECTIONS.map((sec) => `
+          <div class="card-section-label" style="margin-top:var(--space-4)">${sec.title}</div>
+          <div class="form-grid">${sec.fields.map((f) => singleFieldHtml(S, f)).join("")}</div>`).join("")}
+        <div class="card-section-label" style="margin-top:var(--space-4)">ستون‌ها (از راست به چپ)</div>
+        <div id="sg-columns-slot"></div>
+      </div>
+      <div class="modal-actions" style="margin-top:var(--space-5); flex-wrap:wrap">
+        <button class="btn btn-secondary" id="sg-close">بستن</button>
+        <button class="btn btn-secondary" id="sg-reset">${icon("trash")} بازگشت به پیش‌فرض</button>
+        <button class="btn btn-primary" id="sg-save">${icon("save")} ذخیره</button>
+      </div>
+    </div>`;
+  $("#modal-region").appendChild(overlay);
+  renderSingleColumnRows(S);
+  renderSingleStylePreview();
+
+  const form = $("#sg-style-form", overlay);
+  form.addEventListener("input", scheduleSinglePreview);
+  form.addEventListener("change", scheduleSinglePreview);
+  form.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-sgc-move]");
+    if (!btn) return;
+    const key = btn.dataset.sgcKey, i = singlePendingColumnOrder.indexOf(key);
+    const j = i + (btn.dataset.sgcMove === "up" ? -1 : 1);
+    if (j < 0 || j >= singlePendingColumnOrder.length) return;
+    const draft = collectSingleStyleFromForm();
+    [singlePendingColumnOrder[i], singlePendingColumnOrder[j]] = [singlePendingColumnOrder[j], singlePendingColumnOrder[i]];
+    renderSingleColumnRows(draft);
+    scheduleSinglePreview();
+  });
+  $("#sg-close", overlay).addEventListener("click", () => overlay.remove());
+  $("#sg-reset", overlay).addEventListener("click", async () => {
+    sellerSingleStyle = sanitizeSingleStyle(null);
+    await setSetting("sellerSingleStyle", sellerSingleStyle);
+    overlay.remove();
+    showToast("ظاهر گزارش تکی فروشندگان به حالت پیش‌فرض بازگشت", "success");
+    renderSellerSingleOutput();
+  });
+  $("#sg-save", overlay).addEventListener("click", async () => {
+    sellerSingleStyle = collectSingleStyleFromForm();
+    await setSetting("sellerSingleStyle", sellerSingleStyle);
+    overlay.remove();
+    showToast("ظاهر گزارش تکی فروشندگان ذخیره شد", "success");
+    renderSellerSingleOutput();
+  });
 }
 
 async function handleSellerSingleReport() {
@@ -1284,29 +1553,8 @@ async function handleSellerSingleReport() {
   });
 
   const [jy, jm, jd] = todayJalali();
-  const dateStr = jalaliToStr(jy, jm, jd);
-  const out = $("#ss-output");
-  out.innerHTML = `<span class="loading-row"><span class="spinner dark"></span> در حال ساخت تصویر...</span>`;
-  try {
-    const canvas = await drawSellerSingleCanvas({ personName: totalRow.name, dateStr, rows, total: { sales: totalRow.sales, coverage: totalRow.coverage } }, activeFormat().reportStyle);
-    const dataUrl = canvas.toDataURL("image/png");
-    lastSellerSingle = { imageDataUrl: dataUrl, fileName: `salesflow-seller-${dateStr.replace(/\//g, "-")}.png`, title: `گزارش فروش ${totalRow.name}` };
-    out.innerHTML = `
-      <div class="report-image-wrap"><img src="${dataUrl}" alt="${escapeHtml(lastSellerSingle.title)}" style="width:100%;max-width:560px;border-radius:var(--radius-md);border:1px solid var(--color-border);cursor:pointer" id="ss-image" /></div>
-      <div class="report-image-actions" style="display:flex">
-        <button class="btn btn-secondary btn-sm" data-ss-action="copy">${icon("copy")} کپی</button>
-        <button class="btn btn-secondary btn-sm" data-ss-action="download">${icon("download")} دریافت تصویر</button>
-        <button class="btn btn-secondary btn-sm" data-ss-action="share">${icon("share")} اشتراک‌گذاری</button>
-      </div>`;
-    $("#ss-image").addEventListener("click", copySellerSingleImage);
-    $all("[data-ss-action]", out).forEach((btn) => btn.addEventListener("click", () => {
-      if (btn.dataset.ssAction === "copy") copySellerSingleImage();
-      else if (btn.dataset.ssAction === "download") downloadSellerSingleImage();
-      else shareSellerSingleImage();
-    }));
-  } catch (err) {
-    out.innerHTML = `<div class="alert alert-warning">${icon("alert-triangle")}<span>ساخت تصویر با خطا مواجه شد</span></div>`;
-  }
+  lastSellerSingleData = { personName: totalRow.name, dateStr: jalaliToStr(jy, jm, jd), rows, total: { sales: totalRow.sales, coverage: totalRow.coverage } };
+  await renderSellerSingleOutput();
 }
 
 async function copySellerSingleImage() {
@@ -1392,4 +1640,5 @@ function initSellersFeature() {
   // گزارش‌گیری: گزارش تکی فروشندگان
   $("#ss-line-select").addEventListener("change", renderSellerSingleForm);
   $("#btn-ss-generate").addEventListener("click", handleSellerSingleReport);
+  $("#btn-sg-style").addEventListener("click", openSingleStyleModal);
 }
