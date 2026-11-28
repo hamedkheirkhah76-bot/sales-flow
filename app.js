@@ -1529,6 +1529,7 @@ function renderReportFormatTabs() {
       renderReportFormatTabs();
       renderLineGroupCheckboxes();
       populateReportFormatSelect();
+      renderTargetsTab();
       showToast("فرمت حذف شد", "success");
     });
   }
@@ -1537,6 +1538,7 @@ function renderReportFormatTabs() {
     current.fullReportEnabled = e.target.checked;
     await setSetting("reportFormats", state.reportFormats);
     if (state.activeFormatId === current.id) updateFullReportAvailability();
+    renderTargetsTab(); // لیست گروه‌های «اهداف ماهانه» از فرمت‌های دارای گزارش کامل روز می‌آید
   });
 
   $("#btn-open-report-style-modal", slot).addEventListener("click", () => openReportStyleModal(current.id));
@@ -1820,17 +1822,31 @@ async function handleSaveLineGroups(lineKey) {
 /* ---------------------------------------------------------
    8b. اهداف ماهانه (Management > Targets tab) — SalesFlow نسخه ۲
    --------------------------------------------------------- */
+/** گروه‌های واقعیِ لاین که در «گزارش کامل روز» می‌آیند: اتحاد گروه‌های واقعی همه فرمت‌هایی
+ * که «گزارش کامل روز» برایشان روشن است (گروه مادر و ردیف پوشش در آن گزارش نیستند). */
+function fullReportGroupIds(lineKey) {
+  const ids = [];
+  const seen = new Set();
+  for (const fmt of state.reportFormats) {
+    if (fmt.fullReportEnabled === false) continue;
+    for (const it of fmt.lineItems[lineKey] || []) {
+      if (it.type === "group" && !seen.has(it.id)) { seen.add(it.id); ids.push(it.id); }
+    }
+  }
+  return ids;
+}
+
 function renderTargetsTab() {
   const wd = $("#working-days-input");
   if (wd) wd.value = state.workingDays > 0 ? state.workingDays : "";
   ["line1", "line2"].forEach((lineKey) => {
     const slot = $(`#targets-${lineKey}-slot`);
     if (!slot) return;
-    const ids = state.lineGroups[lineKey] || [];
+    const ids = fullReportGroupIds(lineKey);
     const groups = ids.map((id) => groupById(id)).filter(Boolean);
     const targets = state.monthlyTargets[lineKey] || {};
     if (!groups.length) {
-      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-target"></use></svg></div><div class="title">ابتدا گروه‌های این لاین را در «تعریف گزارش کلی» انتخاب کنید</div></div>`;
+      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-target"></use></svg></div><div class="title">گروهی برای گزارش کامل روز این لاین نیست — در «تعریف گزارش کلی» گروه انتخاب کنید و «گزارش کامل روز» را برای یک فرمت فعال بگذارید</div></div>`;
       return;
     }
     slot.innerHTML = `
@@ -1869,11 +1885,13 @@ async function handleSaveWorkingDays() {
 async function handleSaveTargets(lineKey) {
   const slot = $(`#targets-${lineKey}-slot`);
   if (!slot) return;
-  const newTargets = {};
+  // هدف گروه‌هایی که الان نمایش داده نمی‌شوند (مثلاً چون از گزارش کامل روز کنار رفته‌اند) دست‌نخورده می‌ماند
+  const newTargets = { ...(state.monthlyTargets[lineKey] || {}) };
   $all(`[data-target-line="${lineKey}"]`, slot).forEach((input) => {
     const gid = Number(input.dataset.targetGroup);
     const v = toPersianSafeNumber(input.value);
     if (!isNaN(v)) newTargets[gid] = v;
+    else delete newTargets[gid];
   });
   state.monthlyTargets[lineKey] = newTargets;
   await setSetting("monthlyTargets", state.monthlyTargets);
@@ -2185,37 +2203,79 @@ async function handleClearBaselineLine(lineKey) {
 /* ---------------------------------------------------------
    9e. مدیریت › تاریخچه فروش — مشاهده/اصلاح/حذف هر روز ذخیره‌شده
    --------------------------------------------------------- */
+function historyEntryHtml(lineKey, e) {
+  const safeId = e.date.replace(/\//g, "-");
+  return `
+    <div class="history-entry" data-history-line="${lineKey}" data-history-date="${e.date}">
+      <div class="history-entry-row">
+        <span class="history-entry-date">${toPersianDigits(e.date)}</span>
+        <span class="history-entry-total">مجموع فروش این روز: <strong>${toPersianDigits(formatNumber(e.totalToday))}</strong></span>
+        <button type="button" class="btn btn-icon btn-sm btn-secondary" data-history-toggle="${lineKey}-${safeId}" title="مشاهده/اصلاح">
+          <svg width="16" height="16"><use href="#icon-edit"></use></svg>
+        </button>
+        <button type="button" class="btn btn-icon btn-sm btn-secondary" data-history-delete="${lineKey}" data-history-delete-date="${e.date}" title="حذف">
+          <svg width="16" height="16"><use href="#icon-trash"></use></svg>
+        </button>
+      </div>
+      <div class="history-entry-detail" id="history-detail-${lineKey}-${safeId}" style="display:none"></div>
+    </div>`;
+}
+
+/** "YYYY/MM" ماه شمسیِ امروز — روزهای ماه‌های قبل از آن به «گزارش ماه‌های قبل» می‌روند. */
+function historyCurrentMonthPrefix() {
+  const [jy, jm] = todayJalali();
+  return `${jy}/${pad2(jm)}`;
+}
+
 async function renderHistoryTab() {
+  const all = await Store.getAll("salesLog");
+  const curPrefix = historyCurrentMonthPrefix();
+  const newestFirst = (a, b) => (a.date < b.date ? 1 : -1);
+
+  // ماه جاری — هر لاین جدا
   for (const lineKey of ["line1", "line2"]) {
     const slot = $(`#history-${lineKey}-slot`);
     if (!slot) continue;
-    const all = await Store.getAll("salesLog");
-    const entries = all.filter((e) => e.line === lineKey).sort((a, b) => (a.date < b.date ? 1 : -1));
+    const entries = all.filter((e) => e.line === lineKey && e.date.slice(0, 7) >= curPrefix).sort(newestFirst);
     if (!entries.length) {
-      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-calendar"></use></svg></div><div class="title">هنوز هیچ روزی ذخیره نشده</div></div>`;
+      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-calendar"></use></svg></div><div class="title">هنوز هیچ روزی در این ماه ذخیره نشده</div></div>`;
       continue;
     }
     const sumLogged = entries.reduce((s, e) => s + (e.totalToday || 0), 0);
-    const summaryHtml = `<div class="history-summary">مجموع فروش ${toPersianDigits(entries.length)} روز ثبت‌شده: <strong>${toPersianDigits(formatNumber(sumLogged))}</strong></div>`;
-    slot.innerHTML = summaryHtml + entries
-      .map((e) => {
-        const safeId = e.date.replace(/\//g, "-");
-        return `
-        <div class="history-entry" data-history-line="${lineKey}" data-history-date="${e.date}">
-          <div class="history-entry-row">
-            <span class="history-entry-date">${toPersianDigits(e.date)}</span>
-            <span class="history-entry-total">مجموع فروش این روز: <strong>${toPersianDigits(formatNumber(e.totalToday))}</strong></span>
-            <button type="button" class="btn btn-icon btn-sm btn-secondary" data-history-toggle="${lineKey}-${safeId}" title="مشاهده/اصلاح">
-              <svg width="16" height="16"><use href="#icon-edit"></use></svg>
-            </button>
-            <button type="button" class="btn btn-icon btn-sm btn-secondary" data-history-delete="${lineKey}" data-history-delete-date="${e.date}" title="حذف">
-              <svg width="16" height="16"><use href="#icon-trash"></use></svg>
-            </button>
-          </div>
-          <div class="history-entry-detail" id="history-detail-${lineKey}-${safeId}" style="display:none"></div>
-        </div>`;
-      })
-      .join("");
+    const summaryHtml = `<div class="history-summary">مجموع فروش ${toPersianDigits(entries.length)} روز ثبت‌شده در این ماه: <strong>${toPersianDigits(formatNumber(sumLogged))}</strong></div>`;
+    slot.innerHTML = summaryHtml + entries.map((e) => historyEntryHtml(lineKey, e)).join("");
+  }
+
+  // ماه‌های قبل — گروه‌بندی بر اساس ماه، با یک دکمه حذف همه
+  const prevSlot = $("#history-prev-slot");
+  const delBtn = $("#btn-delete-prev-history");
+  if (prevSlot) {
+    const prev = all.filter((e) => (e.line === "line1" || e.line === "line2") && e.date.slice(0, 7) < curPrefix);
+    if (delBtn) { delBtn.style.display = prev.length ? "" : "none"; delBtn.onclick = handleDeletePrevMonthsHistory; }
+    if (!prev.length) {
+      prevSlot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-calendar"></use></svg></div><div class="title">هنوز روزی از ماه‌های قبل ثبت نشده</div></div>`;
+    } else {
+      const months = [...new Set(prev.map((e) => e.date.slice(0, 7)))].sort().reverse();
+      prevSlot.innerHTML = months
+        .map((mp) => {
+          const y = mp.slice(0, 4), m = Number(mp.slice(5, 7));
+          const inMonth = prev.filter((e) => e.date.slice(0, 7) === mp);
+          const lineBlock = (lineKey, label, dot) => {
+            const es = inMonth.filter((e) => e.line === lineKey).sort(newestFirst);
+            if (!es.length) return "";
+            const sum = es.reduce((s, e) => s + (e.totalToday || 0), 0);
+            return `<div class="history-month-line">
+              <div class="history-summary"><span class="line-dot ${dot}"></span> ${label} — مجموع فروش ${toPersianDigits(es.length)} روز: <strong>${toPersianDigits(formatNumber(sum))}</strong></div>
+              ${es.map((e) => historyEntryHtml(lineKey, e)).join("")}
+            </div>`;
+          };
+          return `<details class="history-month">
+            <summary>${jalaliMonthName(m)} ${toPersianDigits(y)} <span class="history-month-count">${toPersianDigits(inMonth.length)} روز ثبت‌شده</span></summary>
+            ${lineBlock("line1", "لاین یک", "line1")}${lineBlock("line2", "لاین دو", "line2")}
+          </details>`;
+        })
+        .join("");
+    }
   }
 
   $all("[data-history-toggle]").forEach((btn) => {
@@ -2224,6 +2284,24 @@ async function renderHistoryTab() {
   $all("[data-history-delete]").forEach((btn) => {
     btn.addEventListener("click", () => handleDeleteHistoryEntry(btn.dataset.historyDelete, btn.dataset.historyDeleteDate));
   });
+}
+
+async function handleDeletePrevMonthsHistory() {
+  const curPrefix = historyCurrentMonthPrefix();
+  const all = await Store.getAll("salesLog");
+  const prev = all.filter((e) => e.date.slice(0, 7) < curPrefix);
+  if (!prev.length) return;
+  const ok = await confirmModal({
+    icon: "trash",
+    title: "حذف همه ماه‌های قبل؟",
+    body: `فروش ثبت‌شده برای ${toPersianDigits(prev.length)} روز از ماه‌های قبل (هر دو لاین) کاملاً حذف می‌شود و قابل برگشت نیست. فروش و اعداد ماه جاری تغییری نمی‌کند.`,
+    confirmLabel: "حذف همه",
+  });
+  if (!ok) return;
+  for (const rec of prev) await Store.delete("salesLog", rec.id);
+  showToast("تاریخچه ماه‌های قبل حذف شد", "success");
+  renderHistoryTab();
+  renderBaselineTab();
 }
 
 function toggleHistoryDetail(key) {

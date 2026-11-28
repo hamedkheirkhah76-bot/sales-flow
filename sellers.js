@@ -251,7 +251,7 @@ function computeSellersReport({ rows, columnMap, sellerColumn, lines, productMap
         const monthly = targets[lineKey][s.id] != null ? targets[lineKey][s.id] : null;
         const pct = sellersPctOf(b.sales, monthly, days);
         return {
-          kind: "seller", supervisorName: sup.name, name: s.name || s.code, code: s.code,
+          kind: "seller", id: s.id, supervisorName: sup.name, name: s.name || s.code, code: s.code,
           monthlyTarget: monthly, dailyTarget: sellersDailyOf(monthly, days),
           salesExact: b.sales, sales: Math.round(b.sales),
           pctExact: pct, pct: pct == null ? null : Math.round(pct), coverage: b.customers.size,
@@ -264,7 +264,7 @@ function computeSellersReport({ rows, columnMap, sellerColumn, lines, productMap
       const pct = sellersPctOf(salesExact, monthly, days);
       groups.push({
         supervisor: {
-          kind: "supervisor", supervisorName: sup.name, name: sup.name,
+          kind: "supervisor", id: sup.id, supervisorName: sup.name, name: sup.name,
           monthlyTarget: monthly, dailyTarget: sellersDailyOf(monthly, days),
           salesExact, sales: Math.round(salesExact),
           pctExact: pct, pct: pct == null ? null : Math.round(pct), coverage,
@@ -1039,6 +1039,306 @@ function openSellersStyleModal() {
   });
 }
 
+
+/* =========================================================
+   گزارش‌گیری > گزارش تکی فروشندگان (v4)
+   لاین ← فروشنده/سرپرست ← گروه‌های کالا (واقعی + مادر) ← تصویر
+   «مجموع کل فروش» و پوشش ردیف آخر دقیقاً همان عددِ «گزارش فروشندگان» است
+   (از همان computeSellersReport می‌آید)، نه جمع گروه‌های تیک‌خورده.
+   ========================================================= */
+
+let lastSellerSingle = null; // {imageDataUrl, fileName}
+
+function sellerSingleLineKey() { return ($("#ss-line-select") && $("#ss-line-select").value) || "line1"; }
+
+/** گروه‌های واقعی و مادرِ قابل‌انتخاب برای یک لاین: همان‌هایی که در فرمت‌های گزارش آن لاین آمده‌اند. */
+function sellerSingleGroupOptions(lineKey) {
+  const out = [];
+  const seen = new Set();
+  for (const fmt of state.reportFormats) {
+    for (const it of fmt.lineItems[lineKey] || []) {
+      if (it.type === "group") {
+        const g = groupById(it.id);
+        const key = `g:${it.id}`;
+        if (!g || g.nonSellable || seen.has(key)) continue;
+        seen.add(key);
+        out.push({ key, name: g.displayName || g.name, isParent: false, sellByUnit: !!g.sellByUnit });
+      } else if (it.type === "parent") {
+        const p = parentGroupById(it.id);
+        const key = `p:${it.id}`;
+        if (!p || seen.has(key)) continue;
+        seen.add(key);
+        const first = groupById((p.childGroupIds || [])[0]);
+        out.push({ key, name: p.displayName || p.name, isParent: true, sellByUnit: !!(first && first.sellByUnit) });
+      }
+    }
+  }
+  return out;
+}
+
+function renderSellerSingleForm() {
+  const lineSel = $("#ss-line-select");
+  if (!lineSel) return;
+  const lineKey = sellerSingleLineKey();
+  const cfg = sellersCfg[lineKey];
+
+  const personSel = $("#ss-person-select");
+  const prevPerson = personSel.value;
+  let html = "";
+  for (const sup of cfg.supervisors) {
+    const sellers = cfg.sellers.filter((x) => x.supervisorId === sup.id);
+    if (!sellers.length && !sup.ownCode) continue;
+    html += `<optgroup label="${escapeHtml(sup.name)}"><option value="p:${sup.id}">سرپرست: ${escapeHtml(sup.name)} (جمع تیم)</option>${sellers
+      .map((x) => `<option value="s:${x.id}">${escapeHtml(x.name || x.code)}</option>`)
+      .join("")}</optgroup>`;
+  }
+  personSel.innerHTML = html || `<option value="">— برای این لاین فروشنده‌ای تعریف نشده —</option>`;
+  if (prevPerson && [...personSel.options].some((o) => o.value === prevPerson)) personSel.value = prevPerson;
+
+  const slot = $("#ss-groups-slot");
+  const checked = new Set($all(".ss-group-cb:checked", slot).map((cb) => cb.value));
+  const opts = sellerSingleGroupOptions(lineKey);
+  if (!opts.length) {
+    slot.innerHTML = `<div class="field-hint">برای این لاین گروهی در «تعریف گزارش کلی» انتخاب نشده است.</div>`;
+    return;
+  }
+  slot.innerHTML = `
+    <label class="checkbox-label" style="font-weight:700"><input type="checkbox" id="ss-select-all" /> انتخاب همه</label>
+    <div class="ss-groups-grid">
+      ${opts
+        .map(
+          (o) => `<label class="checkbox-label"><input type="checkbox" class="ss-group-cb" value="${o.key}" ${checked.has(o.key) ? "checked" : ""} /> ${escapeHtml(o.name)}${o.isParent ? ` <span class="badge badge-neutral">گروه مادر</span>` : ""}${o.sellByUnit ? ` <span class="badge badge-neutral">قوطی</span>` : ""}</label>`
+        )
+        .join("")}
+    </div>`;
+  const all = $("#ss-select-all");
+  const syncAll = () => { all.checked = $all(".ss-group-cb", slot).every((cb) => cb.checked); };
+  syncAll();
+  all.addEventListener("change", () => $all(".ss-group-cb", slot).forEach((cb) => (cb.checked = all.checked)));
+  $all(".ss-group-cb", slot).forEach((cb) => cb.addEventListener("change", syncAll));
+}
+
+/** فروش (کارتن‌معادل و تعداد خام) و مشتریان یکتای هر گروه، فقط برای ردیف‌های کدهای `codes`. */
+function sellerSingleGroupAgg({ rows, columnMap, sellerColumn, lines, lineKey, productMap, groupsById, codes }) {
+  const agg = new Map();
+  for (const row of rows) {
+    const invoiceNum = toPersianSafeNumber(row[columnMap.invoice]);
+    if (invoiceNum === 0) continue;
+    if (normalizeStr(row[columnMap.line]) !== lines[lineKey].excelValue) continue;
+    const product = productMap.get(normalizeStr(row[columnMap.code]));
+    if (!product) continue;
+    const g = groupsById.get(product.group);
+    if (!g || g.nonSellable) continue;
+    const sCode = extractSellerCode(row[sellerColumn]);
+    if (sCode == null || !codes.has(sCode)) continue;
+    const qty = toPersianSafeNumber(row[columnMap.qty]);
+    const cartonFromFile = toPersianSafeNumber(row[columnMap.carton]);
+    let cartonQty = 0;
+    if (!isNaN(cartonFromFile) && cartonFromFile > 0) cartonQty = cartonFromFile;
+    else if (product.cartonQty > 0) cartonQty = product.cartonQty;
+    const a = agg.get(product.group) || { carton: 0, raw: 0, customers: new Set() };
+    a.carton += cartonQty > 0 && !isNaN(qty) ? qty / cartonQty : 0;
+    a.raw += isNaN(qty) ? 0 : qty;
+    const customerVal = normalizeStr(row[columnMap.customer]);
+    if (customerVal) a.customers.add(customerVal);
+    agg.set(product.group, a);
+  }
+  return agg;
+}
+
+async function drawSellerSingleCanvas(data, S) {
+  const scale = 2;
+  const widthCss = 560;
+  const rh = S.rowHeights;
+  const heightCss = rh.title + rh.header + data.rows.length * rh.data + rh.total;
+  await ensureReportFontsLoaded([S.titleSize, S.headerSize, S.bodySize, Math.round(S.titleSize * 0.7)]);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(widthCss * scale);
+  canvas.height = Math.round(heightCss * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.scale(scale, scale);
+  ctx.direction = "rtl";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, widthCss, heightCss);
+
+  // راست‌به‌چپ: گروه کالا | تعداد کارتن | پوشش
+  const [bName, bSales, bCov] = computeColumnBoundsRTL([5, 2.6, 2.2], widthCss);
+  const fmt = (v) => toPersianDigits(formatNumber(v));
+  const bw = S.borderWidth || 1;
+
+  function cell(b, y0, y1, bg) {
+    ctx.fillStyle = bg;
+    ctx.fillRect(b.x0, y0, b.x1 - b.x0, y1 - y0);
+    ctx.strokeStyle = S.borderColor;
+    ctx.lineWidth = bw;
+    ctx.strokeRect(b.x0 + bw / 2, y0 + bw / 2, b.x1 - b.x0 - bw, y1 - y0 - bw);
+  }
+  function text(str, b, y, size, color, bold, family, align, numeric) {
+    const pad = 10;
+    ctx.fillStyle = color;
+    ctx.font = `${bold ? "700" : "400"} ${size}px ${family}, Tahoma, sans-serif`;
+    ctx.direction = numeric ? "ltr" : "rtl";
+    ctx.textAlign = align === "right" ? "right" : align === "left" ? "left" : "center";
+    const x = align === "right" ? b.x1 - pad : align === "left" ? b.x0 + pad : (b.x0 + b.x1) / 2;
+    ctx.fillText(String(str), x, y, Math.max(1, b.w - pad * 2));
+    ctx.direction = "rtl";
+  }
+
+  let y = 0;
+  // عنوان (دو ستون راست) + تاریخ (ستون چپ)، مثل گزارش اولیه
+  const titleB = { x0: bSales.x0, x1: bName.x1, w: bName.x1 - bSales.x0 };
+  cell(titleB, y, y + rh.title, S.titleCellBg);
+  cell(bCov, y, y + rh.title, S.dateCellBg);
+  text(S.titleTemplate.replace("{line}", data.personName), titleB, y + rh.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
+  text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), bCov, y + rh.title / 2, Math.round(S.titleSize * 0.7), S.dateCellText, S.titleBold, S.titleFontFamily, "center", false);
+  y += rh.title;
+
+  [[bName, "گروه کالا", "right"], [bSales, "تعداد کارتن", "center"], [bCov, "پوشش", "center"]].forEach(([b, label, align]) => {
+    cell(b, y, y + rh.header, S.headerRowBg);
+    text(label, b, y + rh.header / 2, S.headerSize, S.headerRowText, S.headerBold, S.headerFontFamily, align, false);
+  });
+  y += rh.header;
+
+  for (const r of data.rows) {
+    cell(bName, y, y + rh.data, S.dataRowBg);
+    cell(bSales, y, y + rh.data, S.dataRowBg);
+    cell(bCov, y, y + rh.data, S.dataRowBg);
+    text(r.name, bName, y + rh.data / 2, S.bodySize, S.dataRowText, true, S.bodyFontFamily, "right", false);
+    if (r.unit) text(`${fmt(r.value)} قوطی`, bSales, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", false);
+    else text(fmt(r.value), bSales, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", true);
+    text(fmt(r.coverage), bCov, y + rh.data / 2, S.bodySize, S.dataNumberText || S.dataRowText, false, S.bodyFontFamily, "center", true);
+    y += rh.data;
+  }
+
+  cell(bName, y, y + rh.total, S.totalRowBg);
+  cell(bSales, y, y + rh.total, S.totalRowBg);
+  cell(bCov, y, y + rh.total, S.totalRowBg);
+  text("مجموع کل فروش", bName, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "right", false);
+  text(fmt(data.total.sales), bSales, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "center", true);
+  text(fmt(data.total.coverage), bCov, y + rh.total / 2, S.bodySize, S.totalRowText, true, S.bodyFontFamily, "center", true);
+  return canvas;
+}
+
+async function handleSellerSingleReport() {
+  if (!currentSalesRows) return showToast("ابتدا فایل فروش را انتخاب کنید", "error");
+  const valid = validateColumnsExist(currentSalesRows.range, state.columnMap);
+  if (!valid.ok) { showColumnValidationError(valid.field); return; }
+  if (!getSellerColumn()) return showToast("ستون فروشنده را در تنظیمات (تطبیق ستون‌ها) مشخص کنید", "error");
+  if (!sellerColumnExistsInRange(currentSalesRows.range, getSellerColumn())) return showToast("ستون فروشنده در این فایل وجود ندارد — تنظیمات ستون‌ها را بررسی کنید", "error");
+  if (!state.lines.line1.excelValue || !state.lines.line2.excelValue) return showToast("ابتدا مقدار دقیق لاین‌ها را در تنظیمات وارد کنید", "error");
+
+  const lineKey = sellerSingleLineKey();
+  const pv = $("#ss-person-select").value;
+  if (!pv) return showToast("ابتدا فروشنده یا سرپرست را انتخاب کنید", "error");
+  const kind = pv.slice(0, 1), personId = pv.slice(2);
+  const selected = $all(".ss-group-cb:checked", $("#ss-groups-slot")).map((cb) => cb.value);
+  if (!selected.length) return showToast("حداقل یک گروه کالا را تیک بزنید", "error");
+
+  const productMap = new Map(state.products.map((p) => [p.code, p]));
+  const groupsById = new Map(state.groups.map((g) => [g.id, g]));
+
+  // مجموع کل = همان عدد «گزارش فروشندگان»
+  const computed = computeSellersReport({
+    rows: currentSalesRows.rows, columnMap: state.columnMap, sellerColumn: getSellerColumn(), lines: state.lines,
+    productMap, groupsById, cfg: sellersCfg, targets: sellerTargets, workingDays: state.workingDays,
+  });
+  let totalRow = null;
+  for (const g of computed[lineKey].groups) {
+    if (kind === "p" && g.supervisor.id === personId) totalRow = g.supervisor;
+    if (kind === "s") { const r = g.sellers.find((x) => x.id === personId); if (r) totalRow = r; }
+  }
+  if (!totalRow) return showToast("این فروشنده/سرپرست در گزارش فروشندگان پیدا نشد", "error");
+
+  const cfg = sellersCfg[lineKey];
+  const codes = new Set();
+  if (kind === "s") {
+    const sl = cfg.sellers.find((x) => x.id === personId);
+    if (sl) codes.add(sl.code);
+  } else {
+    const sup = cfg.supervisors.find((x) => x.id === personId);
+    cfg.sellers.filter((x) => x.supervisorId === personId).forEach((x) => codes.add(x.code));
+    if (sup && sup.ownCode) codes.add(sup.ownCode);
+  }
+  const agg = sellerSingleGroupAgg({
+    rows: currentSalesRows.rows, columnMap: state.columnMap, sellerColumn: getSellerColumn(), lines: state.lines,
+    lineKey, productMap, groupsById, codes,
+  });
+
+  const rows = selected.map((key) => {
+    const id = Number(key.slice(2));
+    const ids = key.startsWith("p:") ? ((parentGroupById(id) || {}).childGroupIds || []) : [id];
+    const name = key.startsWith("p:") ? ((parentGroupById(id) || {}).displayName || (parentGroupById(id) || {}).name) : (groupById(id).displayName || groupById(id).name);
+    let carton = 0, raw = 0;
+    const customers = new Set();
+    ids.forEach((gid) => {
+      const a = agg.get(gid);
+      if (!a) return;
+      carton += a.carton; raw += a.raw;
+      a.customers.forEach((c) => customers.add(c));
+    });
+    const first = groupById(ids[0]);
+    const unit = !!(first && first.sellByUnit); // گروه «فروش به قوطی»: عدد خام با واحد قوطی، مثل بقیه گزارش‌ها
+    return { name, unit, value: Math.round(unit ? raw : carton), coverage: customers.size };
+  });
+
+  const [jy, jm, jd] = todayJalali();
+  const dateStr = jalaliToStr(jy, jm, jd);
+  const out = $("#ss-output");
+  out.innerHTML = `<span class="loading-row"><span class="spinner dark"></span> در حال ساخت تصویر...</span>`;
+  try {
+    const canvas = await drawSellerSingleCanvas({ personName: totalRow.name, dateStr, rows, total: { sales: totalRow.sales, coverage: totalRow.coverage } }, activeFormat().reportStyle);
+    const dataUrl = canvas.toDataURL("image/png");
+    lastSellerSingle = { imageDataUrl: dataUrl, fileName: `salesflow-seller-${dateStr.replace(/\//g, "-")}.png`, title: `گزارش فروش ${totalRow.name}` };
+    out.innerHTML = `
+      <div class="report-image-wrap"><img src="${dataUrl}" alt="${escapeHtml(lastSellerSingle.title)}" style="width:100%;max-width:560px;border-radius:var(--radius-md);border:1px solid var(--color-border);cursor:pointer" id="ss-image" /></div>
+      <div class="report-image-actions" style="display:flex">
+        <button class="btn btn-secondary btn-sm" data-ss-action="copy">${icon("copy")} کپی</button>
+        <button class="btn btn-secondary btn-sm" data-ss-action="download">${icon("download")} دریافت تصویر</button>
+        <button class="btn btn-secondary btn-sm" data-ss-action="share">${icon("share")} اشتراک‌گذاری</button>
+      </div>`;
+    $("#ss-image").addEventListener("click", copySellerSingleImage);
+    $all("[data-ss-action]", out).forEach((btn) => btn.addEventListener("click", () => {
+      if (btn.dataset.ssAction === "copy") copySellerSingleImage();
+      else if (btn.dataset.ssAction === "download") downloadSellerSingleImage();
+      else shareSellerSingleImage();
+    }));
+  } catch (err) {
+    out.innerHTML = `<div class="alert alert-warning">${icon("alert-triangle")}<span>ساخت تصویر با خطا مواجه شد</span></div>`;
+  }
+}
+
+async function copySellerSingleImage() {
+  if (!lastSellerSingle) return;
+  try {
+    const blob = dataUrlToBlob(lastSellerSingle.imageDataUrl);
+    await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+    showToast("تصویر گزارش کپی شد — آماده ارسال", "success");
+  } catch (err) {
+    showToast("کپی تصویر پشتیبانی نشد — از «دریافت تصویر» استفاده کنید", "warning");
+  }
+}
+function downloadSellerSingleImage() {
+  if (!lastSellerSingle) return;
+  const a = document.createElement("a");
+  a.href = lastSellerSingle.imageDataUrl;
+  a.download = lastSellerSingle.fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+async function shareSellerSingleImage() {
+  if (!lastSellerSingle) return;
+  const file = new File([dataUrlToBlob(lastSellerSingle.imageDataUrl)], lastSellerSingle.fileName, { type: "image/png" });
+  if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: lastSellerSingle.title }); } catch (err) { /* cancelled */ }
+  } else {
+    showToast("اشتراک‌گذاری مستقیم پشتیبانی نمی‌شود — تصویر دانلود شد", "warning");
+    downloadSellerSingleImage();
+  }
+}
+
 /* =========================================================
    اتصال به صفحه‌ها
    ========================================================= */
@@ -1046,6 +1346,7 @@ function openSellersStyleModal() {
 function switchReportSubtab(name) {
   $all("#report-subtabs .tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.rtab === name));
   $all(".rtab-panel").forEach((p) => (p.style.display = p.id === `rtab-${name}` ? "" : "none"));
+  if (name === "sellerSingle") renderSellerSingleForm();
 }
 
 /** Called by app.js whenever a مدیریت tab is shown. */
@@ -1056,6 +1357,7 @@ function onManagementTabShown(tabKey) {
 function refreshSellersUI() {
   renderSellerDefinitions();
   renderSellerTargets();
+  renderSellerSingleForm();
   const el = $("#col-seller");
   if (el) el.value = getSellerColumn();
 }
@@ -1086,4 +1388,8 @@ function initSellersFeature() {
   $all("#report-subtabs .tab-btn").forEach((b) => b.addEventListener("click", () => switchReportSubtab(b.dataset.rtab)));
   $("#btn-sellers-generate").addEventListener("click", handleGenerateSellersReport);
   $("#btn-sellers-style").addEventListener("click", openSellersStyleModal);
+
+  // گزارش‌گیری: گزارش تکی فروشندگان
+  $("#ss-line-select").addEventListener("change", renderSellerSingleForm);
+  $("#btn-ss-generate").addEventListener("click", handleSellerSingleReport);
 }

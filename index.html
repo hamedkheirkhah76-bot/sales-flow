@@ -168,7 +168,7 @@
       <img src="assets/logo-mark.png" alt="" />
       <div class="sidebar-footer-card-text">
         <span class="sidebar-footer-card-name">SalesFlow</span>
-        <span class="sidebar-footer-card-version">نسخه ۳</span>
+        <span class="sidebar-footer-card-version">نسخه ۴</span>
       </div>
     </div>
   </aside>
@@ -233,6 +233,7 @@
           <button type="button" class="tab-btn active" data-rtab="general">گزارش کلی</button>
           <button type="button" class="tab-btn" data-rtab="sellers">گزارش فروشندگان</button>
           <button type="button" class="tab-btn" data-rtab="single">گزارش تکی</button>
+          <button type="button" class="tab-btn" data-rtab="sellerSingle">گزارش تکی فروشندگان</button>
         </div>
 
         <!-- ===== گزارش کلی ===== -->
@@ -366,6 +367,41 @@
           <div id="single-report-output" style="margin-top: var(--space-5)"></div>
         </div>
         </div><!-- /rtab-single -->
+
+        <!-- ===== گزارش تکی فروشندگان ===== -->
+        <div class="rtab-panel" id="rtab-sellerSingle" style="display:none">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">گزارش تکی فروشندگان</div>
+                <div class="card-subtitle">فروش (کارتن) و پوشش یک فروشنده یا سرپرست، برای گروه‌های کالایی که تیک می‌زنید</div>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>لاین</label>
+                <select id="ss-line-select">
+                  <option value="line1">لاین یک</option>
+                  <option value="line2">لاین دو</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>فروشنده یا سرپرست</label>
+                <select id="ss-person-select"></select>
+              </div>
+            </div>
+            <div class="field" style="margin-top: var(--space-4)">
+              <label>گروه‌های کالا</label>
+              <div id="ss-groups-slot"></div>
+            </div>
+            <div class="row" style="margin-top: var(--space-4)">
+              <button class="btn btn-primary" id="btn-ss-generate">
+                <span class="icon"><svg><use href="#icon-search"></use></svg></span> نمایش گزارش
+              </button>
+            </div>
+            <div id="ss-output" style="margin-top: var(--space-5)"></div>
+          </div>
+        </div><!-- /rtab-sellerSingle -->
 
       </section>
 
@@ -583,7 +619,7 @@
         <!-- --- اهداف ماهانه --- -->
         <div class="mtab-panel" id="mtab-targets" style="display:none">
           <div class="field-hint" style="margin-bottom:var(--space-4)">
-            هدف ماهانه هرکدام از گروه‌های انتخاب‌شده برای گزارش هر لاین، به‌همراه هدف مجموع همان لاین را وارد کنید. هر وقت اهداف تغییر کرد، همین‌جا مقدار قبلی را پاک و مقدار جدید را وارد کنید.
+            هدف ماهانه گروه‌هایی که در «گزارش کامل روز» هر لاین می‌آیند (گروه‌های فرمت‌هایی که گزارش کامل روزشان روشن است)، به‌همراه هدف مجموع همان لاین را وارد کنید. هر وقت اهداف تغییر کرد، همین‌جا مقدار قبلی را پاک و مقدار جدید را وارد کنید.
           </div>
           <div class="card" style="margin-bottom:var(--space-5)">
             <div class="card-header">
@@ -649,7 +685,7 @@
         <!-- --- تاریخچه فروش --- -->
         <div class="mtab-panel" id="mtab-history" style="display:none">
           <div class="field-hint" style="margin-bottom:var(--space-4)">
-            هر روزی که «ذخیره فروش روز» زده‌اید اینجاست. می‌توانید هر روز را باز کنید، اعداد هر گروه را اصلاح کنید یا کل آن روز را حذف کنید — بقیه‌ی محاسبات (گزارش فروش تا روز، گزارش‌های بعدی) خودش با این تغییر هماهنگ می‌شود.
+            روزهای ماه جاری اینجاست و با شروع هر ماه جدید، روزهای ماه قبل خودکار به «گزارش ماه‌های قبل» (پایین همین صفحه) می‌روند. هر روزی که «ذخیره فروش روز» زده‌اید قابل مشاهده است. می‌توانید هر روز را باز کنید، اعداد هر گروه را اصلاح کنید یا کل آن روز را حذف کنید — بقیه‌ی محاسبات (گزارش فروش تا روز، گزارش‌های بعدی) خودش با این تغییر هماهنگ می‌شود.
           </div>
           <div class="grid-2">
             <div class="card">
@@ -664,6 +700,18 @@
               </div>
               <div id="history-line2-slot"></div>
             </div>
+          </div>
+          <div class="card" style="margin-top:var(--space-5)">
+            <div class="card-header">
+              <div>
+                <div class="card-title">گزارش ماه‌های قبل</div>
+                <div class="card-subtitle">روزهای ثبت‌شده ماه‌های گذشته، ماه‌به‌ماه</div>
+              </div>
+              <button type="button" class="btn btn-danger btn-sm" id="btn-delete-prev-history" style="display:none">
+                <span class="icon"><svg><use href="#icon-trash"></use></svg></span> حذف همه ماه‌های قبل
+              </button>
+            </div>
+            <div id="history-prev-slot"></div>
           </div>
         </div>
 

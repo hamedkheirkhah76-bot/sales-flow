@@ -682,3 +682,12 @@ body.sf-boot #app-shell > *:not(#app-lock-overlay) { visibility: hidden; }
 
 /* مدیریت: با اضافه شدن تب‌های فروشندگان، تب‌ها در صفحه‌های باریک بشکنند و بیرون نزنند */
 #management-tabs, #report-subtabs { flex-wrap: wrap; max-width: 100%; }
+
+/* v4 — تاریخچه ماه‌های قبل + گزارش تکی فروشندگان */
+.history-month { border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: var(--space-3); background: var(--color-surface); }
+.history-month > summary { cursor: pointer; padding: var(--space-3) var(--space-4); font-weight: 700; display: flex; align-items: center; gap: var(--space-3); }
+.history-month[open] > summary { border-bottom: 1px solid var(--color-border); }
+.history-month-count { color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: 400; }
+.history-month-line { padding: var(--space-3) var(--space-4) 0; }
+.history-month-line:last-child { padding-bottom: var(--space-3); }
+.ss-groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
