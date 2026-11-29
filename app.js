@@ -3927,11 +3927,17 @@ let lastSeparationResult = null;
  * WITHOUT a real پیش‌فاکتور number) or by پیش‌فاکتور number (mode 'post', only
  * rows WITH one), and reports every bucket that contains a product of
  * `targetGroupId` together with at least one product of another group. */
-function findSeparationViolations({ rows, columnMap, productMap, groupsById, targetGroupId, mode, countNonSellableAsOther }) {
+function findSeparationViolations({ rows, columnMap, productMap, groupsById, targetGroupId, mode, countNonSellableAsOther, lines }) {
   const buckets = new Map();
   const undefinedCodes = new Set();
 
   for (const row of rows) {
+    // فقط فاکتورهای لاین یک و لاین دو بررسی می‌شوند (همان مقایسه‌ی گزارش فروش)؛
+    // ردیف لاین‌های دیگر کاملاً کنار گذاشته می‌شوند.
+    if (lines) {
+      const lineVal = normalizeStr(row[columnMap.line]);
+      if (lineVal !== lines.line1.excelValue && lineVal !== lines.line2.excelValue) continue;
+    }
     const invRaw = normalizeStr(row[columnMap.invoice]);
     const invNum = toPersianSafeNumber(invRaw);
     // «ثبت‌شده» = شماره دارد و صفر نیست (همان قاعده‌ای که گزارش فروش هم دارد)
@@ -3995,8 +4001,8 @@ function updateSeparationHint() {
   const hint = $("#sep-mode-hint");
   if (!hint) return;
   hint.textContent = separationMode === "pre"
-    ? "فقط ردیف‌هایی بررسی می‌شوند که هنوز شماره پیش‌فاکتور ندارند (خالی یا صفر). چون شماره‌ای نیست، گروه‌بندی بر اساس کد مشتری است: مشتری‌ای که کالای این گروه و کالای دیگر هم دارد باید موقع صدور، دو فاکتور جدا بگیرد."
-    : "فقط ردیف‌هایی بررسی می‌شوند که شماره پیش‌فاکتور دارند (غیر صفر). گروه‌بندی بر اساس شماره پیش‌فاکتور است، پس مشتری‌ای که درست دو فاکتور جدا گرفته مشکوک علامت نمی‌خورد.";
+    ? "فقط ردیف‌های لاین یک و لاین دو و فقط آن‌هایی بررسی می‌شوند که هنوز شماره پیش‌فاکتور ندارند (خالی یا صفر). چون شماره‌ای نیست، گروه‌بندی بر اساس کد مشتری است: مشتری‌ای که کالای این گروه و کالای دیگر هم دارد باید موقع صدور، دو فاکتور جدا بگیرد."
+    : "فقط ردیف‌های لاین یک و لاین دو و فقط آن‌هایی بررسی می‌شوند که شماره پیش‌فاکتور دارند (غیر صفر). گروه‌بندی بر اساس شماره پیش‌فاکتور است، پس مشتری‌ای که درست دو فاکتور جدا گرفته مشکوک علامت نمی‌خورد.";
 }
 
 function handleSeparationCheck() {
@@ -4025,6 +4031,7 @@ function handleSeparationCheck() {
     targetGroupId: groupId,
     mode: separationMode,
     countNonSellableAsOther: $("#sep-count-nonsellable").checked,
+    lines: state.lines,
   });
   lastSeparationResult = { res, group, mode: separationMode };
   renderSeparationResult();
