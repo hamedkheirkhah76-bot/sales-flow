@@ -143,8 +143,11 @@
       <button class="nav-item sidebar-nav-item active" data-view="reports">
         <span class="icon"><svg><use href="#icon-bar-chart"></use></svg></span><span class="label">گزارش‌گیری</span>
       </button>
-      <button class="nav-item sidebar-nav-item" data-view="management">
-        <span class="icon"><svg><use href="#icon-box"></use></svg></span><span class="label">مدیریت</span>
+      <button class="nav-item sidebar-nav-item" data-view="report-mgmt">
+        <span class="icon"><svg><use href="#icon-list"></use></svg></span><span class="label">مدیریت گزارش</span>
+      </button>
+      <button class="nav-item sidebar-nav-item" data-view="goods-mgmt">
+        <span class="icon"><svg><use href="#icon-box"></use></svg></span><span class="label">مدیریت کالا</span>
       </button>
       <button class="nav-item sidebar-nav-item" data-view="invoice-check">
         <span class="icon"><svg><use href="#icon-file-text"></use></svg></span><span class="label">بررسی فاکتور</span>
@@ -168,8 +171,11 @@
       <button class="nav-item bottom-nav-item active" data-view="reports">
         <span class="icon"><svg><use href="#icon-bar-chart"></use></svg></span><span>گزارش</span>
       </button>
-      <button class="nav-item bottom-nav-item" data-view="management">
-        <span class="icon"><svg><use href="#icon-box"></use></svg></span><span>مدیریت</span>
+      <button class="nav-item bottom-nav-item" data-view="report-mgmt">
+        <span class="icon"><svg><use href="#icon-list"></use></svg></span><span>مدیریت گزارش</span>
+      </button>
+      <button class="nav-item bottom-nav-item" data-view="goods-mgmt">
+        <span class="icon"><svg><use href="#icon-box"></use></svg></span><span>مدیریت کالا</span>
       </button>
       <button class="nav-item bottom-nav-item" data-view="invoice-check">
         <span class="icon"><svg><use href="#icon-file-text"></use></svg></span><span>فاکتور</span>
@@ -405,22 +411,16 @@
 
       </section>
 
-      <!-- ===================== VIEW: MANAGEMENT ===================== -->
-      <section class="view" id="view-management">
+      <!-- ===================== VIEW: GOODS MANAGEMENT (مدیریت کالا) ===================== -->
+      <section class="view" id="view-goods-mgmt">
         <div class="page-header">
-          <div class="page-header-title">مدیریت</div>
-          <div class="page-header-sub">گروه‌های کالا، کدها و تعریف گزارش را مدیریت کنید</div>
+          <div class="page-header-title">مدیریت کالا</div>
+          <div class="page-header-sub">گروه‌های کالا و کد کالاها را مدیریت کنید</div>
         </div>
 
-        <div class="tabs" id="management-tabs">
+        <div class="tabs mgmt-tabs" id="goods-mgmt-tabs">
           <button class="tab-btn active" data-mtab="groups">گروه کالاها</button>
           <button class="tab-btn" data-mtab="products">کد کالاها</button>
-          <button class="tab-btn" data-mtab="report-def">تعریف گزارش کلی</button>
-          <button class="tab-btn" data-mtab="sellers-def">تعریف فروشندگان</button>
-          <button class="tab-btn" data-mtab="sellers-targets">اهداف فروشندگان</button>
-          <button class="tab-btn" data-mtab="targets">اهداف ماهانه</button>
-          <button class="tab-btn" data-mtab="baseline">گزارش فروش تا روز</button>
-          <button class="tab-btn" data-mtab="history">تاریخچه فروش</button>
         </div>
 
         <!-- --- گروه کالاها --- -->
@@ -534,8 +534,26 @@
           </div>
         </div>
 
+      </section>
+
+      <!-- ===================== VIEW: REPORT MANAGEMENT (مدیریت گزارش) ===================== -->
+      <section class="view" id="view-report-mgmt">
+        <div class="page-header">
+          <div class="page-header-title">مدیریت گزارش</div>
+          <div class="page-header-sub">تعریف گزارش، فروشندگان، اهداف و تاریخچه فروش را مدیریت کنید</div>
+        </div>
+
+        <div class="tabs mgmt-tabs" id="report-mgmt-tabs">
+          <button class="tab-btn active" data-mtab="report-def">تعریف گزارش کلی</button>
+          <button class="tab-btn" data-mtab="sellers-def">تعریف فروشندگان</button>
+          <button class="tab-btn" data-mtab="sellers-targets">اهداف فروشندگان</button>
+          <button class="tab-btn" data-mtab="targets">اهداف ماهانه</button>
+          <button class="tab-btn" data-mtab="baseline">گزارش فروش تا روز</button>
+          <button class="tab-btn" data-mtab="history">تاریخچه فروش</button>
+        </div>
+
         <!-- --- تعریف گزارش کلی --- -->
-        <div class="mtab-panel" id="mtab-report-def" style="display:none">
+        <div class="mtab-panel" id="mtab-report-def">
           <div class="card" style="margin-bottom:var(--space-5)">
             <div class="card-header">
               <div>

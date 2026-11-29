@@ -620,8 +620,12 @@ function updateInvoiceCheckFileStatus() {
 }
 
 function switchManagementTab(tabKey) {
-  $all("#management-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.mtab === tabKey));
-  $all(".mtab-panel").forEach((p) => (p.style.display = p.id === `mtab-${tabKey}` ? "" : "none"));
+  // «مدیریت گزارش» و «مدیریت کالا» دو صفحه‌ی جدا هستند؛ تب‌ها و پنل‌ها فقط داخل همان صفحه عوض می‌شوند.
+  const panel = $(`#mtab-${tabKey}`);
+  const view = panel ? panel.closest(".view") : null;
+  if (!view) return;
+  $all(".mgmt-tabs .tab-btn", view).forEach((b) => b.classList.toggle("active", b.dataset.mtab === tabKey));
+  $all(".mtab-panel", view).forEach((p) => (p.style.display = p.id === `mtab-${tabKey}` ? "" : "none"));
   if (typeof onManagementTabShown === "function") onManagementTabShown(tabKey);
 }
 
@@ -1202,7 +1206,7 @@ function openGroupProductsModal(groupId) {
   $("#group-modal-close", overlay).addEventListener("click", () => overlay.remove());
   $("#group-modal-add", overlay).addEventListener("click", () => {
     overlay.remove();
-    switchView("management");
+    switchView("goods-mgmt");
     switchManagementTab("products");
     $all("#product-entry-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.ptab === "manual"));
     $("#ptab-excel").style.display = "none";
@@ -3223,7 +3227,7 @@ async function handleGenerateReport() {
     return;
   }
   if (!state.groups.length) {
-    showToast("ابتدا گروه‌های کالا را در بخش مدیریت تعریف کنید", "error");
+    showToast("ابتدا گروه‌های کالا را در «مدیریت کالا» تعریف کنید", "error");
     return;
   }
 
@@ -3875,7 +3879,7 @@ function bindNavigation() {
   $all(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
-  $all("#management-tabs .tab-btn").forEach((btn) => {
+  $all(".mgmt-tabs .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchManagementTab(btn.dataset.mtab));
   });
 }

@@ -657,7 +657,7 @@ body.sf-boot #app-shell > *:not(#app-lock-overlay) { visibility: hidden; }
 #sep-mode-tabs { flex-wrap: wrap; max-width: 100%; }
 
 /* مدیریت: با اضافه شدن تب‌های فروشندگان، تب‌ها در صفحه‌های باریک بشکنند و بیرون نزنند */
-#management-tabs, #report-subtabs { flex-wrap: wrap; max-width: 100%; }
+.mgmt-tabs, #report-subtabs { flex-wrap: wrap; max-width: 100%; }
 
 /* v4 — تاریخچه ماه‌های قبل + گزارش تکی فروشندگان */
 .history-month { border: 1px solid var(--color-border); border-radius: var(--radius-md); margin-bottom: var(--space-3); background: var(--color-surface); }
