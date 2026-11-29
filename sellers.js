@@ -703,6 +703,14 @@ function sellerColumnExistsInRange(range, letter) {
 function initSellersDateInputs() {
   const [jy, jm, jd] = todayJalali();
   if (!$("#sr-date-y").value) { $("#sr-date-y").value = jy; $("#sr-date-m").value = jm; $("#sr-date-d").value = jd; }
+  if ($("#ss-date-y") && !$("#ss-date-y").value) { $("#ss-date-y").value = jy; $("#ss-date-m").value = jm; $("#ss-date-d").value = jd; }
+}
+
+/** تاریخ فیلدهای «گزارش تکی فروشندگان» — null اگر نامعتبر باشد. */
+function sellerSingleReadDate() {
+  const y = Number($("#ss-date-y").value), m = Number($("#ss-date-m").value), d = Number($("#ss-date-d").value);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) || m < 1 || m > 12 || d < 1 || d > 31 || y < 1300 || y > 1600) return null;
+  return jalaliToStr(y, m, d);
 }
 
 function sellersReadDate() {
@@ -1054,6 +1062,9 @@ let lastSellerSingle = null; // {imageDataUrl, fileName}
 function sellerSingleLineKey() { return ($("#ss-line-select") && $("#ss-line-select").value) || "line1"; }
 
 /** گروه‌های واقعی و مادرِ قابل‌انتخاب برای یک لاین: همان‌هایی که در فرمت‌های گزارش آن لاین آمده‌اند. */
+/** گروه/ردیف‌هایی که اسمشان «پوشش …» است انتخاب‌شدنی نیستند — در این گزارش پوشش هر گروه خودش کنار فروشش نوشته می‌شود. */
+function sellerSingleIsCoverageName(name) { return /^\s*پوشش(\s|$)/.test(String(name || "")); }
+
 function sellerSingleGroupOptions(lineKey) {
   const out = [];
   const seen = new Set();
@@ -1062,13 +1073,13 @@ function sellerSingleGroupOptions(lineKey) {
       if (it.type === "group") {
         const g = groupById(it.id);
         const key = `g:${it.id}`;
-        if (!g || g.nonSellable || seen.has(key)) continue;
+        if (!g || g.nonSellable || seen.has(key) || sellerSingleIsCoverageName(g.displayName) || sellerSingleIsCoverageName(g.name)) continue;
         seen.add(key);
         out.push({ key, name: g.displayName || g.name, isParent: false, sellByUnit: !!g.sellByUnit });
       } else if (it.type === "parent") {
         const p = parentGroupById(it.id);
         const key = `p:${it.id}`;
-        if (!p || seen.has(key)) continue;
+        if (!p || seen.has(key) || sellerSingleIsCoverageName(p.displayName) || sellerSingleIsCoverageName(p.name)) continue;
         seen.add(key);
         const first = groupById((p.childGroupIds || [])[0]);
         out.push({ key, name: p.displayName || p.name, isParent: true, sellByUnit: !!(first && first.sellByUnit) });
@@ -1109,11 +1120,11 @@ function renderSellerSingleForm() {
   // سایر گروه‌ها: هر گروه واقعی/مادری که در گزارش اصلی این لاین نیست (انتخابش اختیاری است)
   const others = [];
   for (const g of state.groups) {
-    if (g.nonSellable || inMain.has(`g:${g.id}`)) continue;
+    if (g.nonSellable || inMain.has(`g:${g.id}`) || sellerSingleIsCoverageName(g.displayName) || sellerSingleIsCoverageName(g.name)) continue;
     others.push({ key: `g:${g.id}`, name: g.displayName || g.name, isParent: false, sellByUnit: !!g.sellByUnit });
   }
   for (const p of state.parentGroups) {
-    if (inMain.has(`p:${p.id}`)) continue;
+    if (inMain.has(`p:${p.id}`) || sellerSingleIsCoverageName(p.displayName) || sellerSingleIsCoverageName(p.name)) continue;
     const first = groupById((p.childGroupIds || [])[0]);
     others.push({ key: `p:${p.id}`, name: p.displayName || p.name, isParent: true, sellByUnit: !!(first && first.sellByUnit) });
   }
@@ -1507,6 +1518,8 @@ async function handleSellerSingleReport() {
   const pv = $("#ss-person-select").value;
   if (!pv) return showToast("ابتدا فروشنده یا سرپرست را انتخاب کنید", "error");
   const kind = pv.slice(0, 1), personId = pv.slice(2);
+  const dateStr = sellerSingleReadDate();
+  if (!dateStr) return showToast("تاریخ معتبر وارد کنید", "error");
   const selected = $all(".ss-group-cb:checked", $("#ss-groups-slot")).map((cb) => cb.value);
   if (!selected.length) return showToast("حداقل یک گروه کالا را تیک بزنید", "error");
 
@@ -1542,8 +1555,11 @@ async function handleSellerSingleReport() {
 
   const rows = selected.map((key) => {
     const id = Number(key.slice(2));
-    const ids = key.startsWith("p:") ? ((parentGroupById(id) || {}).childGroupIds || []) : [id];
-    const name = key.startsWith("p:") ? ((parentGroupById(id) || {}).displayName || (parentGroupById(id) || {}).name) : (groupById(id).displayName || groupById(id).name);
+    const isParent = key.startsWith("p:");
+    const rec = isParent ? parentGroupById(id) : groupById(id);
+    if (!rec) return null; // گروه بعد از انتخاب حذف شده
+    const ids = isParent ? (rec.childGroupIds || []) : [id];
+    const name = rec.displayName || rec.name;
     let carton = 0, raw = 0;
     const customers = new Set();
     ids.forEach((gid) => {
@@ -1555,10 +1571,10 @@ async function handleSellerSingleReport() {
     const first = groupById(ids[0]);
     const unit = !!(first && first.sellByUnit); // گروه «فروش به قوطی»: عدد خام با واحد قوطی، مثل بقیه گزارش‌ها
     return { name, unit, value: Math.round(unit ? raw : carton), coverage: customers.size };
-  });
+  }).filter(Boolean);
+  if (!rows.length) return showToast("گروه‌های انتخاب‌شده دیگر وجود ندارند — دوباره انتخاب کنید", "error");
 
-  const [jy, jm, jd] = todayJalali();
-  lastSellerSingleData = { personName: totalRow.name, dateStr: jalaliToStr(jy, jm, jd), rows, total: { sales: totalRow.sales, coverage: totalRow.coverage } };
+  lastSellerSingleData = { personName: totalRow.name, dateStr, rows, total: { sales: totalRow.sales, coverage: totalRow.coverage } };
   await renderSellerSingleOutput();
 }
 

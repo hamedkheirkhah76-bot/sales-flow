@@ -1529,7 +1529,7 @@ function renderReportFormatTabs() {
       renderReportFormatTabs();
       renderLineGroupCheckboxes();
       populateReportFormatSelect();
-      renderTargetsTab();
+      renderTargetsTab(); renderBaselineTab();
       showToast("فرمت حذف شد", "success");
     });
   }
@@ -1538,7 +1538,7 @@ function renderReportFormatTabs() {
     current.fullReportEnabled = e.target.checked;
     await setSetting("reportFormats", state.reportFormats);
     if (state.activeFormatId === current.id) updateFullReportAvailability();
-    renderTargetsTab(); // لیست گروه‌های «اهداف ماهانه» از فرمت‌های دارای گزارش کامل روز می‌آید
+    renderTargetsTab(); renderBaselineTab(); // لیست گروه‌های «اهداف ماهانه» از فرمت‌های دارای گزارش کامل روز می‌آید
   });
 
   $("#btn-open-report-style-modal", slot).addEventListener("click", () => openReportStyleModal(current.id));
@@ -1815,7 +1815,7 @@ async function handleSaveLineGroups(lineKey) {
   }
 
   showToast(`تنظیمات ${lineKey === "line1" ? "لاین یک" : "لاین دو"} ذخیره شد`, "success");
-  renderTargetsTab(); // group selection changed — target rows follow it
+  renderTargetsTab(); renderBaselineTab(); // group selection changed — target rows follow it
   renderBaselineTab(); // ditto — baseline rows follow the same group selection
 }
 
@@ -2019,10 +2019,10 @@ async function renderBaselineTab() {
   for (const lineKey of ["line1", "line2"]) {
     const slot = $(`#baseline-${lineKey}-slot`);
     if (!slot) continue;
-    const ids = state.lineGroups[lineKey] || [];
+    const ids = fullReportGroupIds(lineKey);
     const groups = ids.map((id) => groupById(id)).filter(Boolean);
     if (!groups.length) {
-      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-calendar"></use></svg></div><div class="title">ابتدا گروه‌های این لاین را در «تعریف گزارش کلی» انتخاب کنید</div></div>`;
+      slot.innerHTML = `<div class="empty-state"><div class="icon"><svg><use href="#icon-calendar"></use></svg></div><div class="title">گروهی برای گزارش کامل روز این لاین نیست — در «تعریف گزارش کلی» گروه انتخاب کنید و «گزارش کامل روز» را برای یک فرمت فعال بگذارید</div></div>`;
       continue;
     }
     const b = state.monthBaseline[lineKey] || { date: "", amounts: {}, total: 0 };
@@ -2125,7 +2125,7 @@ async function handleBaselineFileSelected(lineKey, file) {
       lineResult.groupSumsDisplay,
       lineResult.groupSumsCartonEquivalent,
       lineResult.groupCustomers,
-      (state.lineGroups[lineKey] || []).map((id) => ({ type: "group", id }))
+      fullReportGroupIds(lineKey).map((id) => ({ type: "group", id }))
     );
 
     const slot = $(`#baseline-${lineKey}-slot`);
@@ -2719,7 +2719,7 @@ async function handleResetReportStyle() {
 async function handleExportBackup() {
   const payload = {
     app: "SalesFlow",
-    backupVersion: 6,
+    backupVersion: 7,
     exportedAt: new Date().toISOString(),
     groups: state.groups,
     products: state.products,
