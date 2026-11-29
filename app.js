@@ -8,6 +8,16 @@
 /* ---------------------------------------------------------
    0. Small utilities
    --------------------------------------------------------- */
+/* نام شعبه — در عنوان گزارش‌ها به‌جای {branch} نوشته می‌شود. پیش‌فرض: گیلان */
+const DEFAULT_BRANCH_NAME = "گیلان";
+function getBranchName() { return String((state && state.branchName) || "").trim() || DEFAULT_BRANCH_NAME; }
+/** قالب‌های قدیمی که نام شعبه را ثابت («شعبه گیلان») نوشته بودند، به {branch} تبدیل می‌شوند. */
+function legacyBranchTemplate(tpl) { return String(tpl == null ? "" : tpl).replace(/شعبه\s+گیلان/g, "شعبه {branch}"); }
+/** عنوان گزارش: {branch} ← نام شعبه، {line} ← نام لاین. */
+function resolveReportTitle(tpl, lineLabel) {
+  return legacyBranchTemplate(tpl).replace(/\{branch\}/g, getBranchName()).replace(/\{line\}/g, lineLabel);
+}
+
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 const escapeHtml = (str) =>
@@ -359,7 +369,7 @@ const DEFAULT_REPORT_STYLE = {
   footerOrder: ["customer", "perRep", "invalid"],
   footerWeights: { customer: 2, perRep: 1, invalid: 2 },
   footerLabels: { customer: "مشتری امروز", perRep: "سرانه", invalid: "درصد ابطالی" },
-  titleTemplate: "گزارش فروش {line}",
+  titleTemplate: "گزارش فروش شعبه {branch} {line}",
   dateTemplate: "تاریخ: {date}",
   titleBold: true,
   headerBold: true,
@@ -398,6 +408,7 @@ const REPORT_FOOTER_KEYS = ["customer", "perRep", "invalid"];
  * shape. */
 function sanitizeReportStyle(raw) {
   const s = { ...DEFAULT_REPORT_STYLE, ...(raw || {}) };
+  s.titleTemplate = legacyBranchTemplate(s.titleTemplate); // «شعبه گیلان» ثابت ← «شعبه {branch}»
   s.columnWeights = { ...DEFAULT_REPORT_STYLE.columnWeights, ...(raw?.columnWeights && !Array.isArray(raw.columnWeights) ? raw.columnWeights : {}) };
   s.columnLabels = { ...DEFAULT_REPORT_STYLE.columnLabels, ...(raw?.columnLabels || {}) };
   s.columnAlign = { ...DEFAULT_REPORT_STYLE.columnAlign, ...(raw?.columnAlign || {}) };
@@ -482,7 +493,7 @@ const state = {
     line1: { date: "", amounts: {}, total: 0 },
     line2: { date: "", amounts: {}, total: 0 },
   },
-  appLockPinHash: "",
+  branchName: DEFAULT_BRANCH_NAME,            // تنظیمات شعبه — نام شعبه در عنوان گزارش‌ها
   lastBackupAt: "",
 };
 
@@ -545,7 +556,9 @@ async function hydrateState() {
     line1: { date: rawBaseline?.line1?.date || "", amounts: rawBaseline?.line1?.amounts || {}, total: rawBaseline?.line1?.total ?? rawBaseline?.line1?.amount ?? 0 },
     line2: { date: rawBaseline?.line2?.date || "", amounts: rawBaseline?.line2?.amounts || {}, total: rawBaseline?.line2?.total ?? rawBaseline?.line2?.amount ?? 0 },
   };
-  state.appLockPinHash = await getSetting("appLockPinHash", "");
+  state.branchName = String(await getSetting("branchName", DEFAULT_BRANCH_NAME) || "").trim() || DEFAULT_BRANCH_NAME;
+  // قفل برنامه از نسخه ۴ حذف شده؛ اگر قبلاً رمزی ذخیره شده بود پاک می‌شود تا کسی قفل نماند.
+  if (await getSetting("appLockPinHash", "")) await setSetting("appLockPinHash", "");
   state.lastBackupAt = await getSetting("lastBackupAt", "");
 }
 
@@ -1917,6 +1930,7 @@ function loadSettingsFormFromState() {
   $("#col-invoice").value = state.columnMap.invoice || "";
   $("#line1-excel-value").value = state.lines.line1.excelValue || "";
   $("#line2-excel-value").value = state.lines.line2.excelValue || "";
+  $("#branch-name").value = getBranchName();
   $all("#font-size-tabs .tab-btn").forEach((b) =>
     b.classList.toggle("active", Number(b.dataset.fontScale) === state.fontScale)
   );
@@ -1954,17 +1968,27 @@ async function handleSaveColumns() {
   showToast("تنظیمات ستون‌ها ذخیره شد", "success");
 }
 
-async function handleSaveLines() {
+/** تنظیمات شعبه — نام شعبه + تعریف لاین‌ها + تعداد فروشنده هر لاین، با یک دکمه. */
+async function handleSaveBranch() {
   const v1 = normalizeStr($("#line1-excel-value").value);
   const v2 = normalizeStr($("#line2-excel-value").value);
   if (!v1 || !v2) {
     showToast("مقدار دقیق Excel برای هر دو لاین باید وارد شود", "error");
     return;
   }
+  const branch = normalizeStr($("#branch-name").value).slice(0, 40) || DEFAULT_BRANCH_NAME;
+  const c1 = toPersianSafeNumber($("#sellers-line1").value);
+  const c2 = toPersianSafeNumber($("#sellers-line2").value);
+
+  state.branchName = branch;
   state.lines.line1.excelValue = v1;
   state.lines.line2.excelValue = v2;
+  state.sellersCount = { line1: isNaN(c1) ? 0 : c1, line2: isNaN(c2) ? 0 : c2 };
+  await setSetting("branchName", state.branchName);
   await setSetting("lines", state.lines);
-  showToast("تنظیمات لاین‌ها ذخیره شد", "success");
+  await setSetting("sellersCount", state.sellersCount);
+  $("#branch-name").value = branch;
+  showToast("تنظیمات شعبه ذخیره شد", "success");
 }
 
 async function handleSetFontScale(scale) {
@@ -1981,14 +2005,6 @@ function loadSellersFormFromState() {
   $("#sellers-line1").value = state.sellersCount.line1 || "";
   $("#sellers-line2").value = state.sellersCount.line2 || "";
 }
-async function handleSaveSellers() {
-  const v1 = toPersianSafeNumber($("#sellers-line1").value);
-  const v2 = toPersianSafeNumber($("#sellers-line2").value);
-  state.sellersCount = { line1: isNaN(v1) ? 0 : v1, line2: isNaN(v2) ? 0 : v2 };
-  await setSetting("sellersCount", state.sellersCount);
-  showToast("تعداد فروشنده هر لاین ذخیره شد", "success");
-}
-
 /* ---------------------------------------------------------
    9d. مدیریت › گزارش فروش تا روز — مبدأ تجمعی، به‌تفکیک گروه کالا
    --------------------------------------------------------- */
@@ -2432,8 +2448,8 @@ function renderReportStyleForm() {
 
     <div class="settings-subhead">عنوان و تاریخ</div>
     <div class="form-grid">
-      <div class="field"><label>متن عنوان (${"{line}"} با «لاین یک/لاین دو» جایگزین می‌شود)</label>
-        <input type="text" class="style-input" data-style-key="titleTemplate" value="${escapeHtml(S.titleTemplate)}" /></div>
+      <div class="field"><label>متن عنوان (${"{branch}"} ← نام شعبه، ${"{line}"} ← «لاین یک/لاین دو»)</label>
+        <input type="text" class="style-input" data-style-key="titleTemplate" value="${escapeHtml(legacyBranchTemplate(S.titleTemplate))}" /></div>
       <div class="field"><label>متن تاریخ (${"{date}"} با تاریخ گزارش جایگزین می‌شود)</label>
         <input type="text" class="style-input" data-style-key="dateTemplate" value="${escapeHtml(S.dateTemplate)}" /></div>
     </div>
@@ -2719,7 +2735,7 @@ async function handleResetReportStyle() {
 async function handleExportBackup() {
   const payload = {
     app: "SalesFlow",
-    backupVersion: 7,
+    backupVersion: 8,
     exportedAt: new Date().toISOString(),
     groups: state.groups,
     products: state.products,
@@ -2731,6 +2747,7 @@ async function handleExportBackup() {
     monthlyTargets: state.monthlyTargets,
     targetTotals: state.targetTotals,
     sellersCount: state.sellersCount,
+    branchName: state.branchName,
     workingDays: state.workingDays,
     sellers: sellersBackupPayload(),
     monthBaseline: state.monthBaseline,
@@ -2800,6 +2817,7 @@ async function handleImportBackupFile(file) {
     if (payload.monthlyTargets) await setSetting("monthlyTargets", payload.monthlyTargets);
     if (payload.targetTotals) await setSetting("targetTotals", payload.targetTotals);
     if (payload.sellersCount) await setSetting("sellersCount", payload.sellersCount);
+    if (typeof payload.branchName === "string" && payload.branchName.trim()) await setSetting("branchName", payload.branchName.trim());
     if (payload.workingDays != null) await setSetting("workingDays", payload.workingDays);
     await restoreSellersFromBackup(payload.sellers);
     if (payload.monthBaseline) await setSetting("monthBaseline", payload.monthBaseline);
@@ -3557,7 +3575,7 @@ async function drawReportCanvas(data, S) {
   const dateB = { x0: bounds[n - 1].x0, x1: bounds[n - span].x1, w: bounds[n - span].x1 - bounds[n - 1].x0 };
   cell(titleB.x0, titleB.x1, y, y + rowH.title, S.titleCellBg);
   cell(dateB.x0, dateB.x1, y, y + rowH.title, S.dateCellBg);
-  text(S.titleTemplate.replace("{line}", data.lineLabel), titleB, y + rowH.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
+  text(resolveReportTitle(S.titleTemplate, data.lineLabel), titleB, y + rowH.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
   text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), dateB, y + rowH.title / 2, Math.round(S.titleSize * 0.7), S.dateCellText, S.titleBold, S.titleFontFamily, "center", false);
   y += rowH.title;
 
@@ -4174,7 +4192,7 @@ function bindManagementView() {
 
 function bindSettingsView() {
   $("#btn-save-columns").addEventListener("click", handleSaveColumns);
-  $("#btn-save-lines").addEventListener("click", handleSaveLines);
+  $("#btn-save-branch").addEventListener("click", handleSaveBranch);
   $all("#font-size-tabs .tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => handleSetFontScale(Number(btn.dataset.fontScale)));
   });
@@ -4184,125 +4202,15 @@ function bindSettingsView() {
     handleImportBackupFile(e.target.files[0]);
     e.target.value = "";
   });
-
-  $("#btn-save-sellers").addEventListener("click", handleSaveSellers);
 }
 
-/* ---------------------------------------------------------
-   0c. قفل برنامه (اختیاری) — یک صفحه‌ی قفل ساده، نه رمزنگاری واقعی؛
-   فقط جلوی باز کردن سرسری اپ توسط دیگران را می‌گیرد.
-   --------------------------------------------------------- */
-async function sha256Hex(text) {
-  const enc = new TextEncoder().encode(text);
-  const buf = await crypto.subtle.digest("SHA-256", enc);
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Blocks app rendering behind a PIN prompt if one is set — resolves once
- * unlocked (or immediately if no PIN is configured). */
-async function checkAppLock() {
-  if (!state.appLockPinHash) {
-    document.body.classList.remove("sf-boot");
-    return;
-  }
-  const overlay = $("#app-lock-overlay");
-  const input = $("#app-lock-input");
-  const errorEl = $("#app-lock-error");
-  overlay.style.display = "flex";
-  document.body.classList.remove("sf-boot");
-  input.focus();
-
-  await new Promise((resolve) => {
-    async function tryUnlock() {
-      const val = input.value;
-      if (!val) return;
-      const hash = await sha256Hex(val);
-      if (hash === state.appLockPinHash) {
-        overlay.style.display = "none";
-        input.value = "";
-        errorEl.style.display = "none";
-        resolve();
-      } else {
-        errorEl.style.display = "block";
-        input.value = "";
-        input.focus();
-      }
-    }
-    $("#app-lock-submit").addEventListener("click", tryUnlock);
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") tryUnlock(); });
-  });
-}
-
-function renderAppLockForm() {
-  const slot = $("#app-lock-form-slot");
-  if (!slot) return;
-  if (!state.appLockPinHash) {
-    slot.innerHTML = `
-      <div class="field-hint" style="margin-bottom:var(--space-3)">هنوز رمزی تنظیم نشده — هر کسی اپ را باز کند مستقیم واردش می‌شود.</div>
-      <div class="form-grid">
-        <div class="field"><label>رمز جدید (حداقل ۴ رقم/کاراکتر)</label><input type="password" id="lock-new-pin" autocomplete="off" /></div>
-        <div class="field"><label>تکرار رمز</label><input type="password" id="lock-new-pin-confirm" autocomplete="off" /></div>
-      </div>
-      <div class="row" style="margin-top:var(--space-4)">
-        <button class="btn btn-primary" id="btn-set-app-lock">${icon("lock")} فعال کردن قفل</button>
-      </div>`;
-    $("#btn-set-app-lock").addEventListener("click", handleSetAppLock);
-  } else {
-    slot.innerHTML = `
-      <div class="field-hint" style="margin-bottom:var(--space-3)">قفل روشن است. برای تغییر یا حذف رمز، اول رمز فعلی را وارد کنید.</div>
-      <div class="form-grid">
-        <div class="field"><label>رمز فعلی</label><input type="password" id="lock-current-pin" autocomplete="off" /></div>
-        <div class="field"><label>رمز جدید (برای حذف قفل، خالی بگذارید)</label><input type="password" id="lock-new-pin" autocomplete="off" /></div>
-      </div>
-      <div class="row" style="margin-top:var(--space-4); flex-wrap:wrap">
-        <button class="btn btn-primary" id="btn-change-app-lock">${icon("save")} ذخیره تغییر رمز</button>
-        <button class="btn btn-secondary" id="btn-remove-app-lock">${icon("trash")} حذف قفل</button>
-        <button class="btn btn-secondary" id="btn-lock-now">${icon("lock")} قفل کردن الان</button>
-      </div>`;
-    $("#btn-change-app-lock").addEventListener("click", handleChangeAppLock);
-    $("#btn-remove-app-lock").addEventListener("click", handleRemoveAppLock);
-    $("#btn-lock-now").addEventListener("click", () => location.reload());
-  }
-}
-
-async function handleSetAppLock() {
-  const pin = $("#lock-new-pin").value;
-  const confirm = $("#lock-new-pin-confirm").value;
-  if (pin.length < 4) { showToast("رمز باید حداقل ۴ رقم/کاراکتر باشد", "error"); return; }
-  if (pin !== confirm) { showToast("رمز و تکرارش یکی نیستند", "error"); return; }
-  state.appLockPinHash = await sha256Hex(pin);
-  await setSetting("appLockPinHash", state.appLockPinHash);
-  showToast("قفل فعال شد", "success");
-  renderAppLockForm();
-}
-
-async function handleChangeAppLock() {
-  const current = $("#lock-current-pin").value;
-  const newPin = $("#lock-new-pin").value;
-  const currentHash = await sha256Hex(current || "");
-  if (currentHash !== state.appLockPinHash) { showToast("رمز فعلی اشتباه است", "error"); return; }
-  if (!newPin) { showToast("برای حذف قفل، از دکمه «حذف قفل» استفاده کنید", "error"); return; }
-  if (newPin.length < 4) { showToast("رمز جدید باید حداقل ۴ رقم/کاراکتر باشد", "error"); return; }
-  state.appLockPinHash = await sha256Hex(newPin);
-  await setSetting("appLockPinHash", state.appLockPinHash);
-  showToast("رمز تغییر کرد", "success");
-  renderAppLockForm();
-}
-
-async function handleRemoveAppLock() {
-  const current = $("#lock-current-pin").value;
-  const currentHash = await sha256Hex(current || "");
-  if (currentHash !== state.appLockPinHash) { showToast("رمز فعلی اشتباه است", "error"); return; }
-  state.appLockPinHash = "";
-  await setSetting("appLockPinHash", "");
-  showToast("قفل حذف شد", "success");
-  renderAppLockForm();
-}
+/** قفل برنامه از نسخه ۴ حذف شده — فقط صفحه‌ی راه‌اندازی را نمایش می‌دهد. */
+function finishBoot() { document.body.classList.remove("sf-boot"); }
 
 async function init() {
   await hydrateState();
   separationGroupId = await getSetting("separationGroupId", null);
-  await checkAppLock();
+  finishBoot();
   document.documentElement.style.setProperty("--font-scale", String(state.fontScale));
 
   renderGroupAddForm();
@@ -4322,7 +4230,6 @@ async function init() {
   loadSellersFormFromState();
   renderBaselineTab();
   renderHistoryTab();
-  renderAppLockForm();
   updateBackupStatusText();
   checkBackupReminder();
 

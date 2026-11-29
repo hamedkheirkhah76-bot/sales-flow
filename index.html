@@ -127,17 +127,6 @@
 
 <div id="app-shell">
 
-<!-- قفل برنامه — فقط وقتی رمزی تنظیم شده باشد نمایش داده می‌شود -->
-<div id="app-lock-overlay" style="display:none">
-  <div class="app-lock-box">
-    <div class="app-lock-icon"><svg width="32" height="32"><use href="#icon-lock"></use></svg></div>
-    <div class="app-lock-title">SalesFlow قفل است</div>
-    <div class="app-lock-subtitle">برای ادامه، رمز را وارد کنید</div>
-    <input type="password" id="app-lock-input" inputmode="numeric" autocomplete="off" placeholder="رمز" />
-    <div class="app-lock-error" id="app-lock-error" style="display:none">رمز اشتباه است</div>
-    <button class="btn btn-primary" id="app-lock-submit" style="width:100%">باز کردن</button>
-  </div>
-</div>
 
 
   <!-- ===================== SIDEBAR ===================== -->
@@ -794,130 +783,108 @@
       <section class="view" id="view-settings">
         <div class="page-header">
           <div class="page-header-title">تنظیمات</div>
-          <div class="page-header-sub">پیکربندی ستون‌ها، لاین‌ها، ظاهر و پشتیبان‌گیری</div>
+          <div class="page-header-sub">شعبه، ستون‌های فایل فروش و پشتیبان‌گیری</div>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">تنظیمات ستون‌های فایل فروش</div>
-              <div class="card-subtitle">حرف ستون مربوطه را در فایل Excel روزانه وارد کنید</div>
+        <div class="card settings-card">
+          <div class="settings-card-head">
+            <div class="settings-card-title">تنظیمات شعبه</div>
+            <div class="settings-card-sub">نام شعبه، لاین‌ها و تعداد فروشنده‌ها</div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-section-title">نام شعبه</div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="branch-name">نام شعبه</label>
+                <input type="text" id="branch-name" maxlength="40" placeholder="گیلان" />
+                <div class="field-hint">در عنوان گزارش‌ها به‌جای <span dir="ltr">{branch}</span> نوشته می‌شود — مثلاً «گزارش فروش شعبه گیلان لاین یک». پیش‌فرض: گیلان</div>
+              </div>
             </div>
           </div>
-          <div class="form-grid">
+
+          <div class="settings-section">
+            <div class="settings-section-title">تعریف لاین‌ها</div>
+            <div class="settings-section-sub">مقدار دقیق متن لاین همان‌طور که در فایل Excel نوشته شده وارد شود</div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="line1-excel-value"><span class="line-dot line1"></span> لاین یک</label>
+                <input type="text" id="line1-excel-value" placeholder="مثلاً لاین 1" />
+              </div>
+              <div class="field">
+                <label for="line2-excel-value"><span class="line-dot line2"></span> لاین دو</label>
+                <input type="text" id="line2-excel-value" placeholder="مثلاً لاین 2" />
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <div class="settings-section-title">تعداد فروشنده هر لاین</div>
+            <div class="settings-section-sub">برای محاسبه سرانه مشتری امروز هر لاین استفاده می‌شود</div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="sellers-line1"><span class="line-dot line1"></span> لاین یک</label>
+                <input type="number" id="sellers-line1" min="0" step="1" placeholder="مثلاً 5" />
+              </div>
+              <div class="field">
+                <label for="sellers-line2"><span class="line-dot line2"></span> لاین دو</label>
+                <input type="number" id="sellers-line2" min="0" step="1" placeholder="مثلاً 5" />
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-actions">
+            <button class="btn btn-primary" id="btn-save-branch">ذخیره تنظیمات شعبه</button>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="settings-card-head">
+            <div class="settings-card-title">ستون‌های فایل فروش</div>
+            <div class="settings-card-sub">حرف ستون مربوطه را در فایل Excel روزانه وارد کنید</div>
+          </div>
+          <div class="form-grid settings-grid-compact">
             <div class="field">
-              <label>کد کالا</label>
+              <label for="col-code">کد کالا</label>
               <input type="text" id="col-code" maxlength="3" placeholder="مثلاً C" />
             </div>
             <div class="field">
-              <label>تعداد فروش</label>
+              <label for="col-qty">تعداد فروش</label>
               <input type="text" id="col-qty" maxlength="3" placeholder="مثلاً F" />
             </div>
             <div class="field">
-              <label>تعداد در کارتن</label>
+              <label for="col-carton">تعداد در کارتن</label>
               <input type="text" id="col-carton" maxlength="3" placeholder="مثلاً G" />
             </div>
             <div class="field">
-              <label>لاین</label>
+              <label for="col-line">لاین</label>
               <input type="text" id="col-line" maxlength="3" placeholder="مثلاً H" />
             </div>
             <div class="field">
-              <label>کد مشتری</label>
+              <label for="col-customer">کد مشتری</label>
               <input type="text" id="col-customer" maxlength="3" placeholder="مثلاً B" />
             </div>
-              <div class="field">
-                <label>ستون فروشنده (اختیاری — فقط برای گزارش فروشندگان)</label>
-                <input type="text" id="col-seller" maxlength="3" placeholder="مثلاً D" />
-              </div>
             <div class="field">
-              <label>شماره پیش‌فاکتور</label>
+              <label for="col-invoice">شماره پیش‌فاکتور</label>
               <input type="text" id="col-invoice" maxlength="3" placeholder="مثلاً I" />
-              <div class="field-hint">اگر مقدار این ستون صفر باشد، آن سطر فاکتور نهایی‌نشده است و در گزارش حساب نمی‌شود</div>
+            </div>
+            <div class="field">
+              <label for="col-seller">فروشنده <span class="label-optional">(اختیاری)</span></label>
+              <input type="text" id="col-seller" maxlength="3" placeholder="مثلاً D" />
             </div>
           </div>
+          <div class="field-hint" style="margin-top:var(--space-3)">ستون فروشنده فقط برای گزارش فروشندگان لازم است. اگر مقدار ستون شماره پیش‌فاکتور صفر باشد، آن سطر فاکتور نهایی‌نشده است و در گزارش حساب نمی‌شود.</div>
           <div id="columns-error-slot"></div>
-          <div class="row" style="margin-top: var(--space-5)">
-            <button class="btn btn-primary" id="btn-save-columns">
-              <span class="icon"><svg><use href="#icon-save"></use></svg></span> ذخیره تنظیمات
-            </button>
+          <div class="settings-actions">
+            <button class="btn btn-primary" id="btn-save-columns">ذخیره ستون‌ها</button>
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">تعریف لاین‌ها</div>
-              <div class="card-subtitle">مقدار دقیق متن لاین همان‌طور که در فایل Excel نوشته شده وارد شود</div>
-            </div>
+        <div class="card settings-card">
+          <div class="settings-card-head">
+            <div class="settings-card-title">اندازه متن برنامه</div>
+            <div class="settings-card-sub">متناسب با نمایشگر خود تنظیم کنید</div>
           </div>
-          <div class="form-grid">
-            <div class="field">
-              <label><span class="line-dot line1"></span> لاین یک — مقدار دقیق Excel</label>
-              <input type="text" id="line1-excel-value" placeholder="مثلاً لاین 1" />
-            </div>
-            <div class="field">
-              <label><span class="line-dot line2"></span> لاین دو — مقدار دقیق Excel</label>
-              <input type="text" id="line2-excel-value" placeholder="مثلاً لاین 2" />
-            </div>
-          </div>
-          <div class="row" style="margin-top: var(--space-5)">
-            <button class="btn btn-primary" id="btn-save-lines">
-              <span class="icon"><svg><use href="#icon-save"></use></svg></span> ذخیره لاین‌ها
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title"><span class="icon"><svg><use href="#icon-users"></use></svg></span> تعداد فروشنده هر لاین</div>
-              <div class="card-subtitle">برای محاسبه سرانه مشتری امروز هر لاین استفاده می‌شود</div>
-            </div>
-          </div>
-          <div class="form-grid">
-            <div class="field">
-              <label><span class="line-dot line1"></span> تعداد فروشنده لاین یک</label>
-              <input type="number" id="sellers-line1" min="0" step="1" placeholder="مثلاً 5" />
-            </div>
-            <div class="field">
-              <label><span class="line-dot line2"></span> تعداد فروشنده لاین دو</label>
-              <input type="number" id="sellers-line2" min="0" step="1" placeholder="مثلاً 5" />
-            </div>
-          </div>
-          <div class="row" style="margin-top: var(--space-5)">
-            <button class="btn btn-primary" id="btn-save-sellers">
-              <span class="icon"><svg><use href="#icon-save"></use></svg></span> ذخیره تعداد فروشنده
-            </button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title"><span class="icon"><svg><use href="#icon-palette"></use></svg></span> تنظیمات ظاهری گزارش خروجی</div>
-              <div class="card-subtitle">این تنظیمات حالا برای هر «فرمت گزارش» جداست — از مدیریت > تعریف گزارش کلی، کنار هر فرمت، دکمه «تنظیمات خروجی» را بزنید</div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title"><span class="icon"><svg><use href="#icon-lock"></use></svg></span> قفل برنامه با رمز</div>
-              <div class="card-subtitle">یک صفحه‌ی قفل ساده — جلوی باز کردن سرسری اپ توسط دیگران را می‌گیرد (رمزنگاری واقعی داده‌ها نیست)</div>
-            </div>
-          </div>
-          <div id="app-lock-form-slot"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">ظاهر برنامه</div>
-              <div class="card-subtitle">اندازه متن برنامه را متناسب با نمایشگر خود تنظیم کنید</div>
-            </div>
-          </div>
-          <div class="card-section-label">اندازه متن</div>
           <div class="tabs" id="font-size-tabs">
             <button class="tab-btn" data-font-scale="1">کوچک · ۱۰۰٪</button>
             <button class="tab-btn active" data-font-scale="1.1">متوسط · ۱۱۰٪</button>
@@ -925,12 +892,10 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">پشتیبان‌گیری</div>
-              <div class="card-subtitle">از گروه‌های کالا، کدهای کالا و تمام تنظیمات یک فایل خروجی بگیرید یا آن را روی سیستم دیگری بازیابی کنید</div>
-            </div>
+        <div class="card settings-card">
+          <div class="settings-card-head">
+            <div class="settings-card-title">پشتیبان‌گیری</div>
+            <div class="settings-card-sub">از گروه‌ها، کدهای کالا و تمام تنظیمات فایل خروجی بگیرید یا روی سیستم دیگری بازیابی کنید</div>
           </div>
           <div class="row" style="flex-wrap:wrap">
             <button class="btn btn-secondary" id="btn-export-backup">

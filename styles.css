@@ -616,30 +616,6 @@ table.data-table td.num, table.data-table th.num { text-align: left; }
 }
 
 /* ---------- App lock screen ---------- */
-#app-lock-overlay {
-  position: fixed; inset: 0; z-index: 9999;
-  background: var(--color-bg); display: flex; align-items: center; justify-content: center;
-  padding: var(--space-5);
-}
-.app-lock-box {
-  width: 100%; max-width: 320px; text-align: center;
-  background: var(--color-surface); border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg); padding: var(--space-8) var(--space-6);
-  box-shadow: 0 8px 30px rgba(11,63,115,0.12);
-}
-.app-lock-icon {
-  width: 60px; height: 60px; margin: 0 auto var(--space-4);
-  border-radius: 50%; background: var(--color-accent-100); color: var(--color-accent-600);
-  display: flex; align-items: center; justify-content: center;
-}
-.app-lock-title { font-weight: 700; font-size: var(--font-size-lg); margin-bottom: var(--space-1); }
-.app-lock-subtitle { color: var(--color-text-secondary); font-size: var(--font-size-sm); margin-bottom: var(--space-5); }
-#app-lock-input {
-  width: 100%; text-align: center; letter-spacing: 4px; font-size: var(--font-size-lg);
-  padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md);
-  margin-bottom: var(--space-3); background: var(--color-surface-alt);
-}
-.app-lock-error { color: var(--color-danger-600); font-size: var(--font-size-sm); margin-bottom: var(--space-3); }
 body.sf-boot #app-shell > *:not(#app-lock-overlay) { visibility: hidden; }
 
 /* ---------- Update-available banner ---------- */
@@ -691,3 +667,20 @@ body.sf-boot #app-shell > *:not(#app-lock-overlay) { visibility: hidden; }
 .history-month-line { padding: var(--space-3) var(--space-4) 0; }
 .history-month-line:last-child { padding-bottom: var(--space-3); }
 .ss-groups-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
+
+
+/* ---------------------------------------------------------
+   Settings view — compact, quiet cards (no large icons)
+   --------------------------------------------------------- */
+#view-settings .settings-card { padding: var(--space-5); margin-bottom: var(--space-4); box-shadow: none; }
+.settings-card-head { margin-bottom: var(--space-4); }
+.settings-card-title { font-size: var(--font-size-md, 1.05rem); font-weight: 700; }
+.settings-card-sub { font-size: var(--font-size-sm); color: var(--color-text-secondary); margin-top: 2px; }
+.settings-section { padding: var(--space-4) 0; border-top: 1px solid var(--color-border); }
+.settings-section:first-of-type { border-top: 0; padding-top: 0; }
+.settings-section-title { font-size: var(--font-size-sm); font-weight: 700; margin-bottom: var(--space-1); }
+.settings-section-sub { font-size: var(--font-size-xs); color: var(--color-text-faint); margin-bottom: var(--space-3); }
+.settings-section .form-grid { margin-top: var(--space-2); }
+.settings-grid-compact { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); }
+.settings-actions { display: flex; justify-content: flex-start; margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-border); }
+.label-optional { font-weight: 400; color: var(--color-text-faint); }

@@ -9,7 +9,7 @@ const SELLERS_NUMERIC_KEYS = ["monthlyTarget", "dailyTarget", "sales", "pct", "c
 
 const DEFAULT_SELLERS_STYLE = {
   imageWidth: 980,
-  titleTemplate: "گزارش فروش فروشندگان شعبه گیلان - {line}",
+  titleTemplate: "گزارش فروش فروشندگان شعبه {branch} - {line}",
   dateTemplate: "تاریخ: {date}",
   dateCellSpan: 2,
   titleFontFamily: "Vazirmatn", headerFontFamily: "Vazirmatn", bodyFontFamily: "Vazirmatn",
@@ -98,6 +98,7 @@ function sanitizeSellersStyle(raw) {
   const hex = (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
   const clamp = (v, lo, hi, dflt) => { const n = Number(v); return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
   ["titleTemplate", "dateTemplate"].forEach((k) => { if (typeof raw[k] === "string" && raw[k].trim()) s[k] = raw[k]; });
+  s.titleTemplate = legacyBranchTemplate(s.titleTemplate); // «شعبه گیلان» ثابت ← «شعبه {branch}»
   ["titleFontFamily", "headerFontFamily", "bodyFontFamily"].forEach((k) => {
     if (FONT_FAMILY_OPTIONS.some(([v]) => v === raw[k])) s[k] = raw[k];
   });
@@ -441,7 +442,7 @@ async function drawSellersReportCanvas(data, S) {
   const dateB = { x0: bounds[n - 1].x0, x1: bounds[n - span].x1, w: bounds[n - span].x1 - bounds[n - 1].x0 };
   cell(titleB.x0, titleB.x1, y, y + rh.title, S.titleCellBg);
   cell(dateB.x0, dateB.x1, y, y + rh.title, S.dateCellBg);
-  text(S.titleTemplate.replace("{line}", data.lineLabel), titleB, y + rh.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
+  text(resolveReportTitle(S.titleTemplate, data.lineLabel), titleB, y + rh.title / 2, S.titleSize, S.titleCellText, S.titleBold, S.titleFontFamily, "center", false);
   text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), dateB, y + rh.title / 2, Math.round(S.titleSize * 0.7), S.dateCellText, S.titleBold, S.titleFontFamily, "center", false);
   y += rh.title;
 
@@ -860,7 +861,7 @@ async function shareSellersImage(lineKey) {
 
 const SELLERS_STYLE_SECTIONS = [
   { title: "عنوان و تاریخ", fields: [
-    ["titleTemplate", "text", "متن عنوان — {line} با «لاین یک/دو» جایگزین می‌شود"],
+    ["titleTemplate", "text", "متن عنوان — {branch} ← نام شعبه، {line} ← «لاین یک/دو»"],
     ["dateTemplate", "text", "متن تاریخ — {date} جایگزین می‌شود"],
     ["titleFontFamily", "font", "فونت عنوان"], ["titleSize", "num", "اندازه فونت عنوان", 8, 60], ["titleBold", "bool", "عنوان بولد باشد"],
     ["dateCellSpan", "num", "تعداد ستونِ خانه تاریخ", 1, 5],
@@ -1290,7 +1291,7 @@ async function drawSellerSingleCanvas(data, S) {
   const cellX = (b, align) => (align === "right" ? b.x1 - 4 : (b.x0 + b.x1) / 2);
 
   // سربرگ: متن کوچک + نام درشت (راست)، تاریخ (چپ)، خط رنگی زیرش
-  text(S.kickerText, W - pad, S.headH * 0.28, S.kickerSize, S.kickerColor, 500, S.titleFontFamily, "right", false, W - pad * 2);
+  text(S.kickerText.replace(/\{branch\}/g, getBranchName()), W - pad, S.headH * 0.28, S.kickerSize, S.kickerColor, 500, S.titleFontFamily, "right", false, W - pad * 2);
   text(data.personName, W - pad, S.headH * 0.64, S.nameSize, S.nameColor, S.nameBold ? 700 : 500, S.titleFontFamily, "right", false, W - pad * 2);
   if (S.showDate) text(S.dateTemplate.replace("{date}", toPersianDigits(data.dateStr)), pad, S.headH * 0.68, S.dateSize, S.dateColor, 500, S.titleFontFamily, "left", true, W * 0.4);
   if (S.accentWidth > 0) { ctx.fillStyle = S.accent; ctx.fillRect(0, S.headH, W, S.accentWidth); }
