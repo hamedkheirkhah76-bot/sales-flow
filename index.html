@@ -331,18 +331,11 @@
           <div class="card-header">
             <div>
               <div class="card-title">گزارش تکی</div>
-              <div class="card-subtitle">مشاهده فروش یا پوشش یک گروه کالا (یا گروه مادر) در یک لاین مشخص</div>
+              <div class="card-subtitle">تعداد فروش و پوشش یک گروه کالا (یا گروه مادر) در یک لاین، با امکان نمایش به تفکیک فروشندگان</div>
             </div>
           </div>
 
           <div class="form-grid">
-            <div class="field">
-              <label>نوع گزارش</label>
-              <div class="tabs" id="single-report-type-tabs">
-                <button type="button" class="tab-btn active" data-single-type="sales">فروش</button>
-                <button type="button" class="tab-btn" data-single-type="coverage">پوشش (تعداد مشتری)</button>
-              </div>
-            </div>
             <div class="field">
               <label>لاین</label>
               <select id="single-line-select"></select>
@@ -351,6 +344,16 @@
               <label>گروه کالا</label>
               <select id="single-group-select"></select>
             </div>
+          </div>
+
+          <div class="settings-section" style="border-top:0;padding-bottom:0">
+            <label class="checkbox-label" style="font-weight:700">
+              <input type="checkbox" id="single-by-seller" /> گزارش به تفکیک فروشندگان
+            </label>
+            <div class="field-hint" style="margin:2px 0 0">فروش و پوشش این گروه برای همه‌ی فروشنده‌های لاین، با مجموع لاین در انتها</div>
+            <label class="checkbox-label" id="single-sup-wrap" style="display:none;margin-top:var(--space-2);margin-inline-start:var(--space-5)">
+              <input type="checkbox" id="single-show-sup" /> نمایش سرپرست‌ها
+            </label>
           </div>
 
           <div class="row" style="margin-top: var(--space-4)">

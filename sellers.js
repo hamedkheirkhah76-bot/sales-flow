@@ -1664,3 +1664,64 @@ function initSellersFeature() {
   $("#btn-ss-generate").addEventListener("click", handleSellerSingleReport);
   $("#btn-sg-style").addEventListener("click", openSingleStyleModal);
 }
+
+
+/* =========================================================
+   گزارش تکی به تفکیک فروشندگان (app.js › handleSingleReport)
+   برای یک گروه (یا زیرگروه‌های یک گروه مادر): فروش و پوشش هر فروشنده‌ی لاین.
+   سرپرست = مجموع فروش تیم (+ کد شخصی خودش) و مشتری یکتای کل تیم.
+   مجموع لاین اینجا ساخته نمی‌شود — handleSingleReport آن را با فرمول اصلی می‌آورد.
+   ========================================================= */
+function singleReportSellerRows({ rows, columnMap, sellerColumn, lines, lineKey, productMap, groupsById, groupIds, cfg, showSupervisors }) {
+  const gset = new Set(groupIds);
+  const first = groupsById.get(groupIds[0]);
+  const unit = !!(first && first.sellByUnit);
+  const byCode = new Map(); // کد فروشنده → {carton, raw, customers}
+  for (const row of rows) {
+    const invoiceNum = toPersianSafeNumber(row[columnMap.invoice]);
+    if (invoiceNum === 0) continue;
+    if (normalizeStr(row[columnMap.line]) !== lines[lineKey].excelValue) continue;
+    const product = productMap.get(normalizeStr(row[columnMap.code]));
+    if (!product || !gset.has(product.group)) continue;
+    const g = groupsById.get(product.group);
+    if (!g || g.nonSellable) continue;
+    const sCode = extractSellerCode(row[sellerColumn]);
+    if (sCode == null) continue;
+    const qty = toPersianSafeNumber(row[columnMap.qty]);
+    const cartonFromFile = toPersianSafeNumber(row[columnMap.carton]);
+    let cartonQty = 0;
+    if (!isNaN(cartonFromFile) && cartonFromFile > 0) cartonQty = cartonFromFile;
+    else if (product.cartonQty > 0) cartonQty = product.cartonQty;
+    const b = byCode.get(sCode) || { carton: 0, raw: 0, customers: new Set() };
+    b.carton += cartonQty > 0 && !isNaN(qty) ? qty / cartonQty : 0;
+    b.raw += isNaN(qty) ? 0 : qty;
+    const customerVal = normalizeStr(row[columnMap.customer]);
+    if (customerVal) b.customers.add(customerVal);
+    byCode.set(sCode, b);
+  }
+  const merge = (codes) => {
+    let carton = 0, raw = 0;
+    const customers = new Set();
+    codes.forEach((c) => {
+      const b = byCode.get(c);
+      if (!b) return;
+      carton += b.carton; raw += b.raw;
+      b.customers.forEach((x) => customers.add(x));
+    });
+    return { sales: Math.round(unit ? raw : carton), coverage: customers.size };
+  };
+
+  const c = cfg[lineKey];
+  const out = [];
+  for (const sup of c.supervisors) {
+    const sellers = c.sellers.filter((s) => s.supervisorId === sup.id);
+    if (!sellers.length && !sup.ownCode) continue; // همان قاعده‌ی «گزارش فروشندگان»
+    if (showSupervisors) {
+      const codes = sellers.map((s) => s.code);
+      if (sup.ownCode) codes.push(sup.ownCode);
+      out.push({ kind: "supervisor", name: sup.name, ...merge(codes) });
+    }
+    sellers.forEach((s) => out.push({ kind: "seller", name: s.name || s.code, ...merge([s.code]) }));
+  }
+  return out;
+}

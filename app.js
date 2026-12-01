@@ -18,6 +18,13 @@ function resolveReportTitle(tpl, lineLabel) {
   return legacyBranchTemplate(tpl).replace(/\{branch\}/g, getBranchName()).replace(/\{line\}/g, lineLabel);
 }
 
+/** «پوشش» دیگر بخشی از تعریف گزارش کلی نیست؛ هر گروه کالا خودش یک پوشش دارد که فقط در گزارش‌هایی
+ *  که لازمش دارند (گزارش تکی، گزارش تکی فروشندگان، گزارش فروشندگان) نشان داده می‌شود.
+ *  ردیف‌های پوششِ ذخیره‌شده در فرمت‌های قدیمی هنگام بارگذاری حذف می‌شوند. */
+function stripCoverageItems(items) {
+  return (Array.isArray(items) ? items : []).filter((it) => it && (it.type === "group" || it.type === "parent"));
+}
+
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $all = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 const escapeHtml = (str) =>
@@ -518,7 +525,7 @@ async function hydrateState() {
     state.reportFormats = rawFormats.map((f) => ({
       id: f.id,
       name: f.name || "فرمت",
-      lineItems: { line1: f.lineItems?.line1 || [], line2: f.lineItems?.line2 || [] },
+      lineItems: { line1: stripCoverageItems(f.lineItems?.line1), line2: stripCoverageItems(f.lineItems?.line2) },
       totalPosition: f.totalPosition === "top" ? "top" : "bottom",
       reportStyle: sanitizeReportStyle(f.reportStyle || legacyGlobalStyle),
       fullReportEnabled: f.fullReportEnabled !== false,
@@ -534,6 +541,8 @@ async function hydrateState() {
           line1: (state.lineGroups.line1 || []).map((id) => ({ type: "group", id })),
           line2: (state.lineGroups.line2 || []).map((id) => ({ type: "group", id })),
         };
+    fmt1Items.line1 = stripCoverageItems(fmt1Items.line1);
+    fmt1Items.line2 = stripCoverageItems(fmt1Items.line2);
     state.reportFormats = [
       { id: "fmt-1", name: "فرمت ۱", lineItems: { line1: [...fmt1Items.line1], line2: [...fmt1Items.line2] }, totalPosition: "bottom", reportStyle: { ...legacyGlobalStyle }, fullReportEnabled: true },
       { id: "fmt-2", name: "فرمت ۲", lineItems: { line1: [...fmt1Items.line1], line2: [...fmt1Items.line2] }, totalPosition: "bottom", reportStyle: { ...legacyGlobalStyle }, fullReportEnabled: true },
@@ -1456,8 +1465,8 @@ function initPendingLineOrder(lineKey) {
   const sellableIds = new Set(state.groups.filter((g) => !g.nonSellable).map((g) => g.id));
   pendingLineOrder[lineKey] = (editingFormat().lineItems[lineKey] || [])
     .filter((item) => {
-      if (item.type === "group" || item.type === "coverageGroup") return sellableIds.has(item.id);
-      if (item.type === "parent" || item.type === "coverageParent") return !!parentGroupById(item.id);
+      if (item.type === "group") return sellableIds.has(item.id);
+      if (item.type === "parent") return !!parentGroupById(item.id);
       return false;
     })
     .map((item) => itemKey(item.type, item.id));
@@ -1659,8 +1668,6 @@ function renderLineOrderList(lineKey, globalSorted, parentSorted) {
   const selectedItems = selectedKeys.map((key) => itemFromKey(key)).filter(Boolean);
   const unselectedGroups = globalSorted.filter((g) => !selectedSet.has(itemKey("group", g.id)));
   const unselectedParents = parentSorted.filter((p) => !selectedSet.has(itemKey("parent", p.id)));
-  const unselectedCoverageGroups = globalSorted.filter((g) => !selectedSet.has(itemKey("coverageGroup", g.id)));
-  const unselectedCoverageParents = parentSorted.filter((p) => !selectedSet.has(itemKey("coverageParent", p.id)));
 
   const totalPos = editingFormat().totalPosition;
   const totalRowHtml = `
@@ -1672,15 +1679,8 @@ function renderLineOrderList(lineKey, globalSorted, parentSorted) {
     ? `<div class="order-list" data-line-order-list="${lineKey}">${totalPos === "top" ? totalRowHtml : ""}${selectedItems
         .map((it, idx) => {
           const isParent = it.type === "parent";
-          const isCoverage = it.type === "coverageGroup" || it.type === "coverageParent";
-          const badge = isCoverage
-            ? `<span class="badge badge-neutral">پوشش</span>`
-            : isParent
-            ? `<span class="badge badge-neutral">گروه مادر</span>`
-            : "";
-          const nameInput = isCoverage
-            ? ""
-            : `<input type="text" class="group-display-name-input" data-item-key="${itemKey(it.type, it.id)}" value="${escapeHtml(it.record.displayName || "")}" placeholder="نام نمایشی در گزارش (اختیاری)" style="width:180px" />`;
+          const badge = isParent ? `<span class="badge badge-neutral">گروه مادر</span>` : "";
+          const nameInput = `<input type="text" class="group-display-name-input" data-item-key="${itemKey(it.type, it.id)}" value="${escapeHtml(it.record.displayName || "")}" placeholder="نام نمایشی در گزارش (اختیاری)" style="width:180px" />`;
           return `
           <div class="order-item order-item-wrap" draggable="true" data-line="${lineKey}" data-item-key="${itemKey(it.type, it.id)}">
             <span class="drag-handle"><svg width="16" height="16"><use href="#icon-grip"></use></svg></span>
@@ -1720,33 +1720,10 @@ function renderLineOrderList(lineKey, globalSorted, parentSorted) {
          .join("")}`
     : "";
 
-  const unselectedCoverageHtml = unselectedCoverageGroups.length || unselectedCoverageParents.length
-    ? `<div class="card-section-label" style="margin-top:var(--space-4)">ردیف‌های پوشش (تعداد مشتری یکتا)</div>
-       ${unselectedCoverageGroups
-         .map(
-           (g) => `
-        <div class="checkbox-row">
-          <input type="checkbox" id="${lineKey}-chk-covg-${g.id}" data-line-toggle="${lineKey}" data-item-key="${itemKey("coverageGroup", g.id)}" />
-          <label for="${lineKey}-chk-covg-${g.id}">پوشش ${escapeHtml(g.name)}</label>
-        </div>`
-         )
-         .join("")}
-       ${unselectedCoverageParents
-         .map(
-           (p) => `
-        <div class="checkbox-row">
-          <input type="checkbox" id="${lineKey}-chk-covp-${p.id}" data-line-toggle="${lineKey}" data-item-key="${itemKey("coverageParent", p.id)}" />
-          <label for="${lineKey}-chk-covp-${p.id}">پوشش ${escapeHtml(p.name)} <span class="badge badge-neutral">گروه مادر</span></label>
-        </div>`
-         )
-         .join("")}`
-    : "";
-
   slot.innerHTML = `
     <div class="field-hint" style="margin-bottom:var(--space-3)">با دستگیره ⠿ یا دکمه‌های بالا/پایین ترتیب نمایش گروه‌ها (و گروه‌های مادر) در گزارش این لاین را تعیین کنید. موقعیت ردیف «مجموع» را از تنظیمات فرمت (بالای این کارت) عوض کنید. یک گروه و گروه مادرش را می‌توان هم‌زمان انتخاب کرد. ردیف «پوشش» تعداد مشتریان یکتای همان گروه/گروه مادر را نشان می‌دهد، نه فروش، و در «مجموع» حساب نمی‌شود.</div>
     ${selectedHtml}
-    ${unselectedHtml}
-    ${unselectedCoverageHtml}`;
+    ${unselectedHtml}`;
 
   // toggle include/exclude
   $all(`[data-line-toggle="${lineKey}"]`, slot).forEach((chk) => {
@@ -3103,24 +3080,7 @@ function buildLineReportRows(groupSumsDisplay, groupSumsCartonEquivalent, groupC
         const exact = children.reduce((sum, c) => sum + (groupSumsDisplay[c.id] || 0), 0);
         return { parentId: p.id, name: p.displayName || p.name, exact, rounded: Math.round(exact), sellByUnit };
       }
-      if (item.type === "coverageGroup") {
-        // «پوشش» یک گروه واقعی: تعداد مشتریان یکتایی که از این گروه خرید کرده‌اند
-        const g = groupById(item.id);
-        if (!g) return null;
-        const count = (groupCustomers[g.id] || new Set()).size;
-        return { coverageOfGroupId: g.id, name: `پوشش ${g.displayName || g.name}`, exact: count, rounded: count, isCoverage: true };
-      }
-      if (item.type === "coverageParent") {
-        // «پوشش» یک گروه مادر: تعداد مشتریانی که حداقل از یکی از زیرگروه‌هایش
-        // خرید کرده‌اند — اتحاد (union)، نه جمع، تا مشتری مشترک دوبار شمرده نشود
-        const p = parentGroupById(item.id);
-        if (!p) return null;
-        const children = (p.childGroupIds || []).map((cid) => groupById(cid)).filter(Boolean);
-        if (!children.length) return null;
-        const union = new Set();
-        children.forEach((c) => (groupCustomers[c.id] || new Set()).forEach((v) => union.add(v)));
-        return { coverageOfParentId: p.id, name: `پوشش ${p.displayName || p.name}`, exact: union.size, rounded: union.size, isCoverage: true };
-      }
+      if (item.type !== "group") return null; // ردیف پوشش دیگر در گزارش کلی نیست
       const g = groupById(item.id);
       if (!g) return null;
       const exact = groupSumsDisplay[g.id] || 0;
@@ -3292,12 +3252,8 @@ function renderLineReportCard(lineKey, lineLabel, dotClass, data) {
   const rowsHtml = data.rows.length
     ? data.rows
         .map((r) => {
-          const displayValue = r.isCoverage
-            ? `${formatNumber(r.rounded)} نفر`
-            : r.sellByUnit
-            ? `${formatNumber(r.rounded)} قوطی`
-            : formatNumber(r.rounded);
-          const rowClass = r.isCoverage ? "table-row-coverage" : r.rounded === 0 ? "table-row-zero" : "";
+          const displayValue = r.sellByUnit ? `${formatNumber(r.rounded)} قوطی` : formatNumber(r.rounded);
+          const rowClass = r.rounded === 0 ? "table-row-zero" : "";
           return `<tr class="${rowClass}"><td>${escapeHtml(r.name)}</td><td class="num">${displayValue}</td></tr>`;
         })
         .join("")
@@ -3785,8 +3741,17 @@ async function handleSaveDailySale() {
   showToast(`فروش روز ${toPersianDigits(dateStr)} ذخیره شد`, "success");
 }
 
-/* ----- گزارش تکی ----- */
-let singleReportType = "sales"; // 'sales' | 'coverage' — گزارش تکی mode
+/* ----- گزارش تکی -----
+   یک گروه کالا (یا گروه مادر) در یک لاین: تعداد فروش + پوشش (تعداد مشتری یکتا) همان گروه.
+   گزینه‌ها: «گزارش به تفکیک فروشندگان» و «نمایش سرپرست‌ها». مجموع لاین همیشه با فرمول اصلی
+   همین گزارش (کل ردیف‌های لاین) محاسبه می‌شود، نه با جمع ردیف‌های فروشنده‌ها. */
+
+/** گروه مادر فقط وقتی قابل انتخاب است که همه‌ی زیرگروه‌هایش واحد فروش یکسان داشته باشند. */
+function singleReportParentUsable(p) {
+  const children = (p.childGroupIds || []).map((cid) => groupById(cid)).filter((c) => c && !c.nonSellable);
+  if (!children.length) return false;
+  return children.every((c) => !!c.sellByUnit === !!children[0].sellByUnit);
+}
 
 function populateSingleReportSelectors() {
   const lineSel = $("#single-line-select");
@@ -3795,14 +3760,42 @@ function populateSingleReportSelectors() {
   lineSel.innerHTML = `<option value="line1">لاین یک</option><option value="line2">لاین دو</option>`;
   const sortedGroups = [...state.groups].filter((g) => !g.nonSellable).sort((a, b) => a.order - b.order);
   const groupOptions = sortedGroups.map((g) => `<option value="${itemKey("group", g.id)}">${escapeHtml(g.name)}</option>`);
-  // پوشش برای گروه مادر هم معنا دارد (برخلاف فروش، که به یکسان بودن «فروش
-  // به قوطی» زیرگروه‌ها نیاز دارد و گزارش تکی فعلاً فقط گروه واقعی را
-  // پشتیبانی می‌کند) — پس گزینه‌های گروه مادر را فقط در حالت پوشش نشان می‌دهیم.
-  const parentOptions = singleReportType === "coverage"
-    ? [...state.parentGroups].sort((a, b) => a.order - b.order).map((p) => `<option value="${itemKey("parent", p.id)}">${escapeHtml(p.name)} (گروه مادر)</option>`)
-    : [];
+  const parentOptions = [...state.parentGroups]
+    .filter(singleReportParentUsable)
+    .sort((a, b) => a.order - b.order)
+    .map((p) => `<option value="${itemKey("parent", p.id)}">${escapeHtml(p.name)} (گروه مادر)</option>`);
   const allOptions = [...groupOptions, ...parentOptions];
   groupSel.innerHTML = allOptions.length ? allOptions.join("") : `<option value="">— گروهی تعریف نشده —</option>`;
+}
+
+function syncSingleReportOptions() {
+  const by = $("#single-by-seller");
+  const wrap = $("#single-sup-wrap");
+  if (!by || !wrap) return;
+  wrap.style.display = by.checked ? "" : "none";
+  if (!by.checked) $("#single-show-sup").checked = false;
+}
+
+/** گروه(های واقعی) پشت یک انتخاب + مجموع لاین با فرمول اصلی (فروش و پوشش یکتا). */
+function singleReportResolve(selType, selId, target) {
+  let name, groupIds;
+  if (selType === "parent") {
+    const p = parentGroupById(selId);
+    if (!p) return null;
+    groupIds = (p.childGroupIds || []).filter((cid) => { const c = groupById(cid); return c && !c.nonSellable; });
+    name = p.name;
+  } else {
+    const g = groupById(selId);
+    if (!g) return null;
+    groupIds = [g.id];
+    name = g.name;
+  }
+  if (!groupIds.length) return null;
+  const unit = !!groupById(groupIds[0]).sellByUnit;
+  const exact = groupIds.reduce((sum, gid) => sum + (target.groupSumsDisplay[gid] || 0), 0);
+  const union = new Set();
+  groupIds.forEach((gid) => (target.groupCustomers[gid] || new Set()).forEach((v) => union.add(v)));
+  return { name, groupIds, unit, sales: Math.round(exact), coverage: union.size };
 }
 
 function handleSingleReport() {
@@ -3819,6 +3812,7 @@ function handleSingleReport() {
     return;
   }
   const lineKey = $("#single-line-select").value;
+  const lineLabel = lineKey === "line1" ? "لاین یک" : "لاین دو";
   const { type: selType, id: selId } = parseItemKey($("#single-group-select").value || "group:0");
 
   const productMap = new Map(state.products.map((p) => [p.code, p]));
@@ -3826,50 +3820,59 @@ function handleSingleReport() {
   const { line1, line2 } = computeSalesReport(currentSalesRows.rows, state.columnMap, state.lines, productMap, groupsById);
   const target = lineKey === "line1" ? line1 : line2;
 
-  if (singleReportType === "coverage") {
-    let name, count;
-    if (selType === "parent") {
-      const p = parentGroupById(selId);
-      if (!p) { showToast("ابتدا حداقل یک گروه کالا یا گروه مادر تعریف کنید", "error"); return; }
-      const children = (p.childGroupIds || []).map((cid) => groupById(cid)).filter(Boolean);
-      const union = new Set();
-      children.forEach((c) => (target.groupCustomers[c.id] || new Set()).forEach((v) => union.add(v)));
-      name = p.name;
-      count = union.size;
-    } else {
-      const g = groupById(selId);
-      if (!g) { showToast("ابتدا حداقل یک گروه کالا تعریف کنید", "error"); return; }
-      name = g.name;
-      count = (target.groupCustomers[selId] || new Set()).size;
-    }
+  const info = singleReportResolve(selType, selId, target);
+  if (!info) {
+    showToast("ابتدا حداقل یک گروه کالا تعریف کنید", "error");
+    return;
+  }
+  const salesText = (n) => (info.unit ? `${formatNumber(n)} قوطی` : formatNumber(n));
+
+  const bySeller = !!$("#single-by-seller").checked;
+  if (!bySeller) {
     out.innerHTML = `
       <div class="card" style="background:var(--color-surface-alt)">
         <div class="row-between">
-          <span>لاین: <strong>${lineKey === "line1" ? "لاین یک" : "لاین دو"}</strong></span>
-          <span>پوشش: <strong>${escapeHtml(name)}</strong></span>
-          <span>تعداد مشتری: <strong class="num">${formatNumber(count)} نفر</strong></span>
+          <span>لاین: <strong>${lineLabel}</strong></span>
+          <span>گروه: <strong>${escapeHtml(info.name)}</strong></span>
+          <span>تعداد فروش: <strong class="num">${salesText(info.sales)}</strong></span>
+          <span>پوشش: <strong class="num">${formatNumber(info.coverage)} نفر</strong></span>
         </div>
       </div>`;
     return;
   }
 
-  const group = groupById(selId);
-  if (!group) {
-    showToast("ابتدا حداقل یک گروه کالا تعریف کنید", "error");
-    return;
-  }
-  const exact = target.groupSumsDisplay[selId] || 0;
-  const rounded = Math.round(exact);
-  const displayValue = group.sellByUnit ? `${formatNumber(rounded)} قوطی` : formatNumber(rounded);
+  // ----- به تفکیک فروشندگان -----
+  if (typeof singleReportSellerRows !== "function") return;
+  if (!getSellerColumn()) { showToast("ستون فروشنده را در تنظیمات (ستون‌های فایل فروش) مشخص کنید", "error"); return; }
+  if (!sellerColumnExistsInRange(currentSalesRows.range, getSellerColumn())) { showToast("ستون فروشنده در این فایل وجود ندارد — تنظیمات ستون‌ها را بررسی کنید", "error"); return; }
+  const showSup = !!$("#single-show-sup").checked;
+  const rows = singleReportSellerRows({
+    rows: currentSalesRows.rows, columnMap: state.columnMap, sellerColumn: getSellerColumn(), lines: state.lines,
+    lineKey, productMap, groupsById, groupIds: info.groupIds, cfg: sellersCfg, showSupervisors: showSup,
+  });
+  if (!rows.length) { showToast("برای این لاین فروشنده‌ای تعریف نشده است — از «تعریف فروشندگان» اضافه کنید", "error"); return; }
 
+  const body = rows.map((r) => {
+    const cls = r.kind === "supervisor" ? "table-row-supervisor" : r.sales === 0 ? "table-row-zero" : "";
+    const nm = r.kind === "supervisor" ? `${escapeHtml(r.name)} <span class="badge badge-neutral">سرپرست</span>` : escapeHtml(r.name);
+    return `<tr class="${cls}"><td>${nm}</td><td class="num">${salesText(r.sales)}</td><td class="num">${formatNumber(r.coverage)}</td></tr>`;
+  }).join("");
   out.innerHTML = `
-    <div class="card" style="background:var(--color-surface-alt)">
+    <div class="card" style="background:var(--color-surface-alt);margin-bottom:var(--space-3)">
       <div class="row-between">
-        <span>لاین: <strong>${lineKey === "line1" ? "لاین یک" : "لاین دو"}</strong></span>
-        <span>گروه: <strong>${escapeHtml(group.name)}</strong></span>
-        <span>تعداد فروش: <strong class="num">${displayValue}</strong></span>
+        <span>لاین: <strong>${lineLabel}</strong></span>
+        <span>گروه: <strong>${escapeHtml(info.name)}</strong></span>
       </div>
-    </div>`;
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>${showSup ? "سرپرست / فروشنده" : "فروشنده"}</th><th class="num">تعداد فروش</th><th class="num">پوشش</th></tr></thead>
+        <tbody>${body}
+          <tr class="table-row-total"><td>مجموع ${lineLabel}</td><td class="num">${salesText(info.sales)}</td><td class="num">${formatNumber(info.coverage)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="field-hint" style="margin-top:var(--space-2)">ردیف مجموع با فرمول اصلی گزارش تکی (کل ردیف‌های لاین، مشتری یکتا) محاسبه شده، نه جمع ردیف‌های بالا.</div>`;
 }
 
 /* ---------------------------------------------------------
@@ -4129,14 +4132,8 @@ function bindReportsView() {
       $("#sep-output").innerHTML = "";
     });
   });
-  $all("#single-report-type-tabs .tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      singleReportType = btn.dataset.singleType;
-      $all("#single-report-type-tabs .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      populateSingleReportSelectors();
-      $("#single-report-output").innerHTML = "";
-    });
-  });
+  $("#single-by-seller").addEventListener("change", syncSingleReportOptions);
+  syncSingleReportOptions();
   enableFileDragDrop($("#sales-file-drop"), handleSalesFileSelected);
 
   $("#report-format-select").addEventListener("change", async (e) => {
